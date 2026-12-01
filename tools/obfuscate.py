@@ -138,6 +138,7 @@ def obfuscate(input_path):
     """Validate the whole input before creating a new private synthetic CSV."""
     rows = []
     order = None
+    expected_width = 0
     try:
         with open(input_path, "r", encoding="utf-8-sig", newline="") as stream:
             for row in csv.reader(stream, strict=True):
@@ -145,13 +146,20 @@ def obfuscate(input_path):
                     continue
                 names = [value.strip().removesuffix(" ($)") for value in row]
                 if "Run Date" in names:
-                    if len(names) != len(COLUMNS) or set(names) != set(COLUMNS):
+                    if (
+                        len(names) != len(set(names))
+                        or not set(COLUMNS).issubset(names)
+                        or not set(names).issubset(
+                            set(COLUMNS) | {"Account", "Account Number"}
+                        )
+                    ):
                         raise ValueError("Unsupported or ambiguous header")
                     order = [names.index(column) for column in COLUMNS]
+                    expected_width = len(names)
                     continue
                 if len(row) == 1 and not row[0].strip()[:1].isdigit():
                     continue
-                if order is None or len(row) != len(order):
+                if order is None or len(row) != expected_width:
                     raise ValueError("Missing header or unexpected columns")
                 rows.append(synthetic_row([row[i].strip() for i in order], len(rows)))
     except csv.Error:

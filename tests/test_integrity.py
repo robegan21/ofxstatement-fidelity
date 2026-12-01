@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from ofxstatement.exceptions import ParseError
 from ofxstatement.ofx import OfxWriter
+from ofxstatement.ui import UI
+from ofxstatement_fidelity.plugin import FidelityPlugin
 from ofxstatement_fidelity.plugin import FidelityCSVParser
 
 
@@ -161,3 +163,35 @@ def test_trade_costs_preserve_commission(
     total_text = root.findtext(".//TOTAL")
     assert fee_text is not None and Decimal(fee_text) == Decimal(total)
     assert total_text is not None and Decimal(total_text) == Decimal("-100")
+
+
+def test_account_columns_and_configured_identity(csv_file, transaction):
+    header = list(FidelityCSVParser.columns) + ["Account", "Account Number"]
+    filename = csv_file([transaction + ["Synthetic account", "SOURCE_ACCOUNT"]], header)
+    statement = FidelityCSVParser(filename).parse()
+    assert statement.account_id == "SOURCE_ACCOUNT"
+    plugin = FidelityPlugin(UI(), {"account": "LEDGER_ACCOUNT", "currency": "CAD"})
+    configured = plugin.get_parser(filename).parse()
+    assert configured.account_id == "LEDGER_ACCOUNT"
+    assert configured.currency == "CAD"
+    assert configured.invest_lines[0].id != statement.invest_lines[0].id
+
+
+def test_multiple_source_accounts_cannot_be_merged(csv_file, transaction):
+    header = list(FidelityCSVParser.columns) + ["Account Number"]
+    filename = csv_file(
+        [transaction + ["SOURCE_A"], transaction + ["SOURCE_B"]], header
+    )
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(filename).parse()
+    assert caught.value.lineno == 3
+    assert "multiple" in caught.value.message.lower()
+
+
+def test_parser_reuse_does_not_duplicate_transactions(csv_file, transaction):
+    parser = FidelityCSVParser(csv_file([transaction]))
+    first = parser.parse()
+    first_ids = [line.id for line in first.invest_lines]
+    second = parser.parse()
+    assert len(second.invest_lines) == 1
+    assert [line.id for line in second.invest_lines] == first_ids

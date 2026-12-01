@@ -17,7 +17,12 @@ class FidelityPlugin(Plugin):
     """Fidelity CSV plugin for ofxstatement"""
 
     def get_parser(self, filename: str) -> "FidelityCSVParser":
-        return FidelityCSVParser(filename, self.settings.get("id_strategy", "stable"))
+        return FidelityCSVParser(
+            filename,
+            self.settings.get("id_strategy", "stable"),
+            account=self.settings.get("account"),
+            currency=self.settings.get("currency", "USD"),
+        )
 
 
 class FidelityCSVParser(AbstractStatementParser):
@@ -60,12 +65,21 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^FED TAX W/H "), "INVBANKTRAN", "DEBIT"),
     ]
 
-    def __init__(self, filename: str, id_strategy: str = "stable") -> None:
+    def __init__(
+        self,
+        filename: str,
+        id_strategy: str = "stable",
+        *,
+        account: Optional[str] = None,
+        currency: str = "USD",
+    ) -> None:
         super().__init__()
         if id_strategy not in ("stable", "legacy"):
             raise ValueError("id_strategy must be stable or legacy")
         self.filename = filename
         self.id_strategy = id_strategy
+        self.account = account
+        self.currency = currency
         self.statement = Statement()
         self.statement.broker_id = "Fidelity"
         self.statement.currency = "USD"
@@ -206,10 +220,19 @@ class FidelityCSVParser(AbstractStatementParser):
 
     def parse(self) -> Statement:
         """Main entry point for parsers"""
+        self.statement = Statement()
+        self.statement.broker_id = "Fidelity"
+        self.statement.currency = self.currency
+        self.statement.account_id = self.account
+        self.id_generator = IdGenerator()
+        self.cur_record = 0
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
             column_order = None
             identities = {}
+            expected_width = 0
+            account_column = None
+            source_account = None
 
             for csv_line in self.read_rows(self.fin):
                 if not csv_line or all(
@@ -218,23 +241,44 @@ class FidelityCSVParser(AbstractStatementParser):
                     continue
                 names = [value.strip().removesuffix(" ($)") for value in csv_line]
                 if "Run Date" in names:
-                    if len(names) != len(self.columns) or set(names) != set(
-                        self.columns
+                    if (
+                        len(names) != len(set(names))
+                        or not set(self.columns).issubset(names)
+                        or not set(names).issubset(
+                            set(self.columns) | {"Account", "Account Number"}
+                        )
                     ):
                         raise ParseError(
                             self.cur_record, "Invalid or ambiguous CSV header"
                         )
                     column_order = [names.index(column) for column in self.columns]
+                    expected_width = len(names)
+                    account_column = (
+                        names.index("Account Number")
+                        if "Account Number" in names
+                        else None
+                    )
                     continue
                 # Fidelity's disclaimer consists of unstructured single-field lines.
                 if len(csv_line) == 1 and not csv_line[0].strip()[:1].isdigit():
                     continue
                 if column_order is None:
                     raise ParseError(self.cur_record, "Missing CSV header")
-                if len(csv_line) != len(column_order):
+                if len(csv_line) != expected_width:
                     raise ParseError(
                         self.cur_record, "Transaction column count differs from header"
                     )
+                if account_column is not None:
+                    row_account = csv_line[account_column].strip()
+                    if not row_account:
+                        raise ParseError(
+                            self.cur_record, "Missing source account number"
+                        )
+                    if source_account is not None and row_account != source_account:
+                        raise ParseError(
+                            self.cur_record, "Cannot merge multiple source accounts"
+                        )
+                    source_account = row_account
                 csv_line = [csv_line[index].strip() for index in column_order]
                 for index in (5, 6, 7, 8, 9, 11):
                     if csv_line[index] == "--":
@@ -263,7 +307,11 @@ class FidelityCSVParser(AbstractStatementParser):
             match = re.search(
                 r".*History_for_Account_(.*)\.csv", path.basename(self.filename)
             )
-            if match:
+            if self.account:
+                self.statement.account_id = self.account
+            elif source_account:
+                self.statement.account_id = source_account
+            elif match:
                 self.statement.account_id = match[1]
 
             # reverse the lines to get Chronological Order (Oldest -> Newest)

@@ -80,3 +80,11 @@ def test_synthetic_purchase_has_consistent_totals(csv_file, transaction):
     assert Decimal(row[10]) == -(
         Decimal(row[5]) * Decimal(row[6]) + Decimal(row[7]) + Decimal(row[8])
     )
+
+
+def test_scrubber_accepts_and_removes_account_columns(csv_file, transaction):
+    header = list(obfuscator.COLUMNS) + ["Account", "Account Number"]
+    output = obfuscator.obfuscate(
+        csv_file([transaction + ["PRIVATE_NAME", "PRIVATE_NUMBER"]], header)
+    )
+    assert "PRIVATE" not in Path(output).read_text()

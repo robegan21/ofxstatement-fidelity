@@ -107,6 +107,36 @@ generic error instead. This parser installation is separate from any copy
 bundled with GnuCash, so successful native parsing does not establish that
 GnuCash's account mapping or matching stages accept every transaction.
 
+If native parsing sees every transaction but GnuCash still omits entries,
+capture one import with GnuCash's own debug logging. Fully quit GnuCash first.
+On a standard macOS installation, start it from Terminal as follows (adjust the
+application path if it is installed elsewhere):
+
+```bash
+gnc_trace_dir="$(mktemp -d "${TMPDIR:-/tmp}/gnucash-import.XXXXXX")"
+/Applications/Gnucash.app/Contents/MacOS/Gnucash \
+  --nofile --log gnc.import=debug --logto stderr \
+  > "$gnc_trace_dir/import.log" 2>&1
+```
+
+Create a temporary, unsaved book, import the affected OFX once, complete the
+account/security selection dialogs, then quit GnuCash without saving that
+book. In the same Terminal, summarize the trace:
+
+```bash
+python tools/inspect_gnucash_log.py "$gnc_trace_dir/import.log"
+```
+
+The temporary directory is private to your user. The raw trace can contain
+financial information: keep it local and share only the helper's JSON counts.
+The helper recognizes the GnuCash 5.14 importer messages for transactions sent
+to its matcher, duplicate rejection, amount/account/security rejection, and
+transactions deferred to another matching batch. Counts represent logged
+events across the capture, not necessarily distinct transactions. Unknown
+messages are never printed; all-zero results can mean the logging domain or
+format was not recognized. See [GnuCash's logging documentation](https://wiki.gnucash.org/wiki/Logging)
+for the command-line options and application path.
+
 ## Configuration
 
 After installation, configure `ofxstatement` to use this plugin. Add the following section to your configuration file (usually located at `~/.config/ofxstatement/config.ini`):

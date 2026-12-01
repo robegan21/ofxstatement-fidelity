@@ -192,23 +192,22 @@ class FidelityCSVParser(AbstractStatementParser):
         if line_length != 13:
             return None
 
-        if re.search(
-            r"\bUNITED STATES TREAS(?:URY)?\s+BILLS?\b",
-            " ".join((line[1], line[3])),
-            re.IGNORECASE,
-        ):
-            raise ParseError(
-                self.cur_record,
-                "Treasury bills are unsupported pending a confirmed CSV example",
+        treasury_type = self.treasury_type(line)
+        if treasury_type and not all(
+            hasattr(InvestStatementLine, name)
+            for name in (
+                "security_id_type",
+                "security_type",
+                "par_value",
+                "debt_type",
+                "accrued_interest",
+                "debt_sell_reason",
+                "date_settle",
             )
-        if re.search(
-            r"\bUNITED STATES TREAS(?:URY)?\b.*\bNTS NOTE\b",
-            " ".join((line[1], line[3])),
-            re.IGNORECASE | re.DOTALL,
         ):
             raise ParseError(
                 self.cur_record,
-                "Treasury notes are unsupported pending confirmed numeric conventions",
+                "Treasury conversion requires the updated patched ofxstatement core",
             )
 
         invest_stmt_line = InvestStatementLine()
@@ -228,6 +227,9 @@ class FidelityCSVParser(AbstractStatementParser):
             )
         if line[10]:
             invest_stmt_line.amount = self.parse_decimal(line[10])
+
+        if treasury_type:
+            return self.parse_treasury(line, invest_stmt_line, treasury_type)
 
         # 1. Identify the Transaction Type
         action = line[1]
@@ -263,6 +265,71 @@ class FidelityCSVParser(AbstractStatementParser):
                 invest_stmt_line.trntype_detailed = "CREDIT"
 
         return invest_stmt_line
+
+    @staticmethod
+    def treasury_type(row):
+        description = " ".join((row[1], row[3]))
+        if re.search(
+            r"\bUNITED STATES TREAS(?:URY)?\s+BILLS?\b", description, re.IGNORECASE
+        ):
+            return "ZERO"
+        if re.search(
+            r"\bUNITED STATES TREAS(?:URY)?\b.*\bNTS NOTE\b",
+            description,
+            re.IGNORECASE | re.DOTALL,
+        ):
+            return "COUPON"
+        return None
+
+    def parse_treasury(self, row, line, debt_type):
+        if re.fullmatch(r"[A-Z0-9]{8}[0-9]", row[2]) is None:
+            raise ValueError("Missing or invalid Treasury CUSIP")
+        charges = [self.parse_decimal(value or "0") for value in row[7:10]]
+        if any(charge < 0 for charge in charges):
+            raise ValueError("Negative Treasury charge")
+        fees, accrued = charges[0] + charges[1], charges[2]
+        if line.amount is None or not line.amount:
+            raise ValueError("Missing Treasury cash amount")
+        line.security_id = row[2]
+        line.security_id_type = "CUSIP"
+        line.security_type = "DEBT"
+        line.par_value = D("100")
+        line.debt_type = debt_type
+        action = row[1]
+        if action.startswith("INTEREST "):
+            if fees or accrued:
+                raise ValueError("Unsupported charges on Treasury interest")
+            line.trntype, line.trntype_detailed = "INCOME", "INTEREST"
+            return line
+        buying = action.startswith("YOU BOUGHT ")
+        selling = action.startswith(("YOU SOLD ", "REDEMPTION PAYOUT "))
+        if not (buying or selling):
+            raise ValueError("Unsupported Treasury action")
+        face_value = abs(self.parse_decimal(row[6]))
+        if (
+            not face_value
+            or (buying and line.amount >= 0)
+            or (selling and line.amount <= 0)
+        ):
+            raise ValueError("Invalid Treasury trade direction or face value")
+        # OFX excludes accrued interest from TOTAL. Keep net CSV cash exact.
+        line.amount += accrued if buying else -accrued
+        principal = -line.amount - fees if buying else line.amount + fees
+        if principal <= 0:
+            raise ValueError("Invalid Treasury principal")
+        line.trntype = "BUYDEBT" if buying else "SELLDEBT"
+        line.trntype_detailed = None
+        line.units = face_value if buying else -face_value
+        # As in upstream PR #2, cash precision avoids rounded CSV price errors.
+        line.unit_price = principal * 100 / face_value
+        line.accrued_interest = accrued if row[9] else None
+        if row[12]:
+            line.date_settle = self.parse_fidelity_date(row[12])
+        if selling:
+            line.debt_sell_reason = (
+                "MATURITY" if action.startswith("REDEMPTION PAYOUT ") else "SELL"
+            )
+        return line
 
     def read_rows(self, fin):
         reader = csv.reader(fin, strict=True)

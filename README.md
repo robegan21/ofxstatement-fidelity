@@ -7,12 +7,12 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
 - **Robust Parsing:** Handles standard Fidelity CSV exports, including US-style number formatting (e.g., `"1,234.56"`), Excel BOMs, and various date formats.
 - **Stable IDs:** Uses a versioned SHA-256 fingerprint of the account, currency, and normalized transaction content. IDs survive row reordering, overlapping exports, and numeric formatting changes. Running cash balances are excluded.
 - **Smart Mapping:** Supports a wide range of transaction types:
-  - **Buys/Sells:** Stocks, ETFs, Mutual Funds.
+  - **Buys/Sells:** Stocks, ETFs, Mutual Funds, and recognized Treasury bills/notes with the updated patched core.
   - **Income:** Dividends (Cash or Reinvested), Interest.
   - **Transfers:** EFT, Direct Deposit, Direct Debit.
   - **Fees:** Combined commission/fee columns and foreign-tax cash transactions.
 
-Trade commissions and fees are combined into OFX `FEES` on both core versions. The CSV net amount is preserved as `TOTAL`; costs are not subtracted a second time. Separate commission reporting is not available through this compatibility mapping.
+Trade commissions and fees are combined into OFX `FEES` on both core versions. For ordinary stock trades the CSV net amount is preserved as `TOTAL`; costs are not subtracted a second time. Treasury accrued interest is separated as described below. Separate commission reporting is not available through this compatibility mapping.
 
 ## Installation
 
@@ -115,7 +115,15 @@ This preserves the per-share gain calculations, though the date may not perfectl
 
 ### Upstream compatibility
 
-Treasury conversion is deferred until the original export's numeric convention is confirmed. The synthetic examples below establish row structure and action wording; their invented numbers cannot establish Fidelity's quantity and price convention. Identifiable `UNITED STATES TREAS BILLS` and `UNITED STATES TREAS ... NTS NOTE` transactions produce an explicit error rather than a stock transaction. The synthetic-data helper also rejects these rows so it cannot erase their debt classification. Treasury formats with other descriptions remain unverified.
+Recognized `UNITED STATES TREAS BILLS` and `UNITED STATES TREAS ... NTS NOTE` transactions require the updated patched [core fork](https://github.com/robegan21/ofxstatement/tree/fix/local-conversion-safety-tdd), including its debt-detail fields (`accrued_interest`, `debt_sell_reason`, and `date_settle`). Update both checkouts. Earlier patched cores and production 0.9.3 receive a clear compatibility error for these rows; ordinary conversions continue to work with 0.9.3. Treasury formats with other descriptions and unrecognized Treasury actions remain unsupported.
+
+The maintainer confirmed against an original, unmodified export that quantity is face-value dollars and price is quoted per $100 of face value. This matches [OFX section 13.3.1](https://financialdataexchange.org/wp-content/uploads/2025/12/OFX-Banking-Specification-v2.3.pdf#page=456). The plugin emits `DEBTINFO`, explicit `CUSIP` identifiers, `COUPON` notes or `ZERO` bills, and a $100 par denomination for these Treasury securities (see [TreasuryDirect](https://www.treasurydirect.gov/help-center/faqs/marketable-faqs/)). It never infers a debt security from identifier length alone.
+
+Purchases become `BUYDEBT`; sales and redemptions become `SELLDEBT`, with `SELL` or `MATURITY` reasons respectively. Purchases have positive face-value units and sales/redemptions negative units. Coupon payments become `INCOME/INTEREST`, retaining the CSV posting date and original memo, including any `as of` text. Supplied trade settlement dates are written to `DTSETTLE`.
+
+OFX requires accrued interest outside `INVBUY`/`INVSELL` and excludes it from `TOTAL`. Purchase `TOTAL` is CSV amount plus accrued interest; sale `TOTAL` is CSV amount minus accrued interest. `ACCRDINT` preserves the interest separately, so the original net cash movement is unchanged. Combined commissions/fees remain in `FEES`. To avoid rounding errors in Fidelity's displayed price, `UNITPRICE` is calculated from face value and principal cash after excluding charges and accrued interest, following the approach in [Treasury-bill PR #2](https://github.com/mooredan/ofxstatement-fidelity/pull/2). The cash amount is never recomputed from the rounded CSV quote.
+
+The synthetic-data helper still rejects Treasury rows; its generic randomization cannot preserve debt terms safely. Use the fully synthetic fixtures below for reports instead of uploading original statements.
 
 ### Synthetic Treasury examples
 
@@ -123,9 +131,9 @@ The [bill fixture](tests/fixtures/treasury/History_for_Account_SYNTHETIC_BILLS.c
 
 Only the headers, action families, optional-field layout, and event patterns were taken from a locally inspected template. Every security identifier, series label, nonzero coupon rate, maturity, transaction date, quantity, price, cash amount, account type, and balance was invented. The fictional identifiers have a `000000` prefix and every security description includes `SYNTHETIC`. The original template is not tracked or required by the tests.
 
-These fixtures deliberately use an **illustrative face-value model**, not a verified Fidelity convention: quantity is signed face-value dollars; price is a percentage of par; purchase cash is `-(quantity × price / 100 + accrued interest)`; redemption quantity is negative with cash equal to its magnitude; coupon rows have zero quantity and invented semiannual cash payments. Commissions and fees are blank. Each file starts from a fictional $100,000 cash balance, and its reversed chronological rows reconcile exactly: bills end at $100,185 and notes at $100,259. All positions close. No inference about the original transactions' values or profitability should be drawn from these examples.
+These fixtures use the confirmed **face-value quantity/percentage-price convention**, with entirely invented transaction values: purchase cash is `-(quantity × price / 100 + accrued interest)`; redemption quantity is negative with cash equal to its magnitude; coupon rows have zero quantity and invented semiannual cash payments. Commissions and fees are blank. Each file starts from a fictional $100,000 cash balance, and its reversed chronological rows reconcile exactly: bills end at $100,185 and notes at $100,259. All positions close. No inference about the original transactions' values or profitability should be drawn from these examples.
 
-The fixtures live below `tests/fixtures/treasury/` so the ordinary sample-conversion tests do not treat them as supported inputs. Dedicated tests verify their structure, cash arithmetic, and complete position lifecycles while Treasury conversion remains deferred.
+Dedicated tests verify fixture structure, cash arithmetic, and complete position lifecycles. With the updated core they also convert both files and verify that OFX transaction counts, security types, and total cash flows match the CSVs. With production 0.9.3 they verify the explicit updated-core requirement.
 
 This fork adapts the transaction additions from [PR #1](https://github.com/mooredan/ofxstatement-fidelity/pull/1), [PR #3](https://github.com/mooredan/ofxstatement-fidelity/pull/3), and [PR #4](https://github.com/mooredan/ofxstatement-fidelity/pull/4), plus header/account/date and cash-action formats from the [zhou13](https://github.com/zhou13/ofxstatement-fidelity) and [tmwoodruff](https://github.com/tmwoodruff/ofxstatement-fidelity) forks. The transfer support follows [core PR #378](https://github.com/kedder/ofxstatement/pull/378), already present in the patched core. Capital gains with a security symbol retain their `CGSHORT`/`CGLONG` income classification; exports without a symbol retain a cash-credit mapping.
 

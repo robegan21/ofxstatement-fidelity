@@ -95,16 +95,24 @@ def test_core_redemption_is_a_security_sale(csv_file, transaction):
 
 @pytest.mark.parametrize("action", ["YOU BOUGHT", "YOU SOLD", "REDEMPTION PAYOUT"])
 @pytest.mark.parametrize("field", [1, 3])
-def test_treasury_bills_require_confirmed_format(csv_file, transaction, action, field):
+def test_treasury_bills_require_capable_core(csv_file, transaction, action, field):
     transaction[1] = action + " SYNTHETIC"
     transaction[field] = (
         action + " " if field == 1 else ""
     ) + "UNITED STATES TREAS BILLS PRIVATE_REFERENCE"
-    with pytest.raises(ParseError) as caught:
-        FidelityCSVParser(csv_file([transaction])).parse()
-    assert "Treasury bills" in caught.value.message
-    assert caught.value.lineno == 2
-    assert "PRIVATE" not in caught.value.message
+    transaction[2], transaction[5], transaction[6] = "000000000", "98", "1000"
+    transaction[10] = "-980" if action == "YOU BOUGHT" else "980"
+    parser = FidelityCSVParser(csv_file([transaction]))
+    if not hasattr(core_statement.InvestStatementLine, "accrued_interest"):
+        with pytest.raises(ParseError) as caught:
+            parser.parse()
+        assert "updated patched ofxstatement" in caught.value.message
+        assert caught.value.lineno == 2
+        assert "PRIVATE" not in caught.value.message
+    else:
+        line = parser.parse().invest_lines[0]
+        assert line.trntype == ("BUYDEBT" if action == "YOU BOUGHT" else "SELLDEBT")
+        assert line.security_id_type == "CUSIP"
 
 
 @pytest.mark.parametrize(
@@ -118,12 +126,26 @@ def test_treasury_bills_require_confirmed_format(csv_file, transaction, action, 
     ],
 )
 @pytest.mark.parametrize("field", [1, 3])
-def test_treasury_notes_require_confirmed_format(csv_file, transaction, action, field):
+def test_treasury_notes_require_capable_core(csv_file, transaction, action, field):
     transaction[1] = action + " SYNTHETIC"
     transaction[field] = (action + " " if field == 1 else "") + (
         "UNITED STATES TREAS SER SYNTHETIC-A 4.80000% 12/31/2040 NTS NOTE"
     )
-    with pytest.raises(ParseError) as caught:
-        FidelityCSVParser(csv_file([transaction])).parse()
-    assert "Treasury notes" in caught.value.message
-    assert caught.value.lineno == 2
+    transaction[2], transaction[5], transaction[6] = "000000042", "98", "1000"
+    transaction[10] = "-980" if action == "YOU BOUGHT" else "980"
+    if action.startswith("INTEREST"):
+        transaction[5], transaction[6], transaction[10] = "", "0", "48"
+    parser = FidelityCSVParser(csv_file([transaction]))
+    if not hasattr(core_statement.InvestStatementLine, "accrued_interest"):
+        with pytest.raises(ParseError) as caught:
+            parser.parse()
+        assert "updated patched ofxstatement" in caught.value.message
+        assert caught.value.lineno == 2
+    else:
+        line = parser.parse().invest_lines[0]
+        assert line.trntype == (
+            "INCOME"
+            if action.startswith("INTEREST")
+            else "BUYDEBT" if action == "YOU BOUGHT" else "SELLDEBT"
+        )
+        assert line.security_id_type == "CUSIP"

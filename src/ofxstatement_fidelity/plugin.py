@@ -201,6 +201,15 @@ class FidelityCSVParser(AbstractStatementParser):
                 self.cur_record,
                 "Treasury bills are unsupported pending a confirmed CSV example",
             )
+        if re.search(
+            r"\bUNITED STATES TREAS(?:URY)?\b.*\bNTS NOTE\b",
+            " ".join((line[1], line[3])),
+            re.IGNORECASE | re.DOTALL,
+        ):
+            raise ParseError(
+                self.cur_record,
+                "Treasury notes are unsupported pending confirmed numeric conventions",
+            )
 
         invest_stmt_line = InvestStatementLine()
         invest_stmt_line.date = date

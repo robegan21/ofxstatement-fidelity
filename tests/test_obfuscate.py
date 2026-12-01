@@ -122,3 +122,11 @@ def test_scrubber_does_not_disguise_unsupported_treasury_as_stock(
     with pytest.raises(ValueError, match="Treasury bills"):
         obfuscator.obfuscate(filename)
     assert list(Path(filename).parent.glob("*.csv")) == [Path(filename)]
+
+
+def test_scrubber_does_not_disguise_treasury_notes(csv_file, transaction):
+    transaction[3] = "UNITED STATES TREAS SER SYNTHETIC-A 4.80000% 12/31/2040 NTS NOTE"
+    filename = csv_file([transaction])
+    with pytest.raises(ValueError, match="Treasury notes"):
+        obfuscator.obfuscate(filename)
+    assert list(Path(filename).parent.glob("*.csv")) == [Path(filename)]

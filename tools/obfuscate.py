@@ -99,6 +99,12 @@ def synthetic_row(row, index):
         re.IGNORECASE,
     ):
         raise ValueError("Treasury bills require a manually verified synthetic example")
+    if re.search(
+        r"\bUNITED STATES TREAS(?:URY)?\b.*\bNTS NOTE\b",
+        " ".join((row[1], row[3])),
+        re.IGNORECASE | re.DOTALL,
+    ):
+        raise ValueError("Treasury notes require a manually verified synthetic example")
     action = next(
         (
             prefix

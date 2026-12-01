@@ -105,3 +105,25 @@ def test_treasury_bills_require_confirmed_format(csv_file, transaction, action, 
     assert "Treasury bills" in caught.value.message
     assert caught.value.lineno == 2
     assert "PRIVATE" not in caught.value.message
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "YOU BOUGHT",
+        "YOU SOLD",
+        "REDEMPTION PAYOUT",
+        "INTEREST",
+        "INTEREST as of 2040-06-30",
+    ],
+)
+@pytest.mark.parametrize("field", [1, 3])
+def test_treasury_notes_require_confirmed_format(csv_file, transaction, action, field):
+    transaction[1] = action + " SYNTHETIC"
+    transaction[field] = (action + " " if field == 1 else "") + (
+        "UNITED STATES TREAS SER SYNTHETIC-A 4.80000% 12/31/2040 NTS NOTE"
+    )
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(csv_file([transaction])).parse()
+    assert "Treasury notes" in caught.value.message
+    assert caught.value.lineno == 2

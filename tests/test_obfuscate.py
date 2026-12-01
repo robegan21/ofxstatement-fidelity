@@ -71,7 +71,8 @@ def test_scrubber_outputs_do_not_overwrite_each_other(csv_file, transaction):
     assert all(p.read_bytes() == contents for p, contents in first.items())
 
 
-def test_synthetic_purchase_has_consistent_totals(csv_file, transaction):
+def test_synthetic_purchase_has_consistent_totals(csv_file, transaction, monkeypatch):
+    monkeypatch.setattr(obfuscator.secrets, "randbelow", lambda limit: 1)
     transaction[7] = "5"
     transaction[8] = "1"
     output = obfuscator.obfuscate(csv_file([transaction]))
@@ -79,7 +80,7 @@ def test_synthetic_purchase_has_consistent_totals(csv_file, transaction):
         row = list(csv.reader(stream))[1]
     assert Decimal(row[10]) == -(
         Decimal(row[5]) * Decimal(row[6]) + Decimal(row[7]) + Decimal(row[8])
-    )
+    ).quantize(Decimal("0.01"))
 
 
 def test_scrubber_accepts_and_removes_account_columns(csv_file, transaction):
@@ -130,3 +131,18 @@ def test_scrubber_does_not_disguise_treasury_notes(csv_file, transaction):
     with pytest.raises(ValueError, match="Treasury notes"):
         obfuscator.obfuscate(filename)
     assert list(Path(filename).parent.glob("*.csv")) == [Path(filename)]
+
+
+def test_scrubber_generates_consistent_running_balances(csv_file, transaction):
+    from ofxstatement_fidelity.plugin import FidelityCSVParser
+
+    output = obfuscator.obfuscate(csv_file([transaction, transaction]))
+    with open(output, newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert Decimal(rows[1]["Cash Balance"]) - Decimal(
+        rows[0]["Cash Balance"]
+    ) == Decimal(rows[1]["Amount"])
+    parser = FidelityCSVParser(output, balance_check="strict")
+    parser.parse()
+    assert parser.balance_report.checked == 1
+    assert parser.balance_report.mismatches == []

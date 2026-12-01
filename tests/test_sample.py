@@ -1,6 +1,8 @@
 import os
 import glob
 import pytest
+import csv
+from decimal import Decimal
 from ofxstatement.ui import UI
 from ofxstatement_fidelity.plugin import FidelityPlugin
 
@@ -38,3 +40,16 @@ def test_fidelity_csv_parsing(filename):
         assert line.id is not None
         assert line.date is not None
         assert line.amount is not None
+
+
+@pytest.mark.parametrize("filename", CSV_FILES)
+def test_reviewed_numeric_balance_fixtures_are_chronological(filename):
+    with open(filename, encoding="utf-8-sig", newline="") as stream:
+        rows = [
+            row for row in csv.reader(stream) if len(row) == 13 and row[0][:1].isdigit()
+        ]
+    if not rows or any(row[11] in ("", "--") for row in rows):
+        pytest.skip("Fixture intentionally has no reported balances")
+    chronological = list(reversed(rows))
+    for older, newer in zip(chronological, chronological[1:]):
+        assert Decimal(newer[11]) == Decimal(older[11]) + Decimal(newer[10])

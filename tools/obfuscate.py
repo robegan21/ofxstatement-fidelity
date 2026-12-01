@@ -135,6 +135,7 @@ def synthetic_row(row, index):
             (abs(value) for value in numbers[2:5] if value is not None), Decimal(0)
         )
         numbers[5] = -(principal + costs) if numbers[5] < 0 else principal - costs
+    numbers[5] = numbers[5].quantize(Decimal("0.01"))
     date = (datetime(2000, 1, 1) + timedelta(days=index)).strftime("%m/%d/%Y")
     output = [
         date,
@@ -155,7 +156,7 @@ def synthetic_row(row, index):
         "Cash",
     ]
     output.extend("" if value is None else str(value) for value in numbers)
-    output[11] = str(Decimal(50000) + index)
+    output[11] = ""  # Filled from generated cash flows after the whole input validates.
     output.append(date if row[12] else "")
     return output
 
@@ -192,6 +193,13 @@ def obfuscate(input_path):
         raise ValueError("Malformed CSV") from None
     if order is None or not rows:
         raise ValueError("No supported transactions found")
+
+    balance = Decimal("50000.00") + sum(
+        (abs(Decimal(row[10])) for row in rows), Decimal(0)
+    )
+    for row in rows:  # Generated dates are chronological, independent of input dates.
+        balance += Decimal(row[10])
+        row[11] = f"{balance:.2f}"
 
     descriptor, output_path = tempfile.mkstemp(
         prefix="History_for_Account_TEST",

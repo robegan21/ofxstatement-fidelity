@@ -8,6 +8,7 @@ from typing import Dict, Optional, Any, TextIO
 from os import path
 
 from ofxstatement.plugin import Plugin
+from ofxstatement import statement as core_statement
 from ofxstatement.exceptions import ParseError
 from ofxstatement.parser import AbstractStatementParser
 from ofxstatement.statement import Statement, InvestStatementLine, StatementLine
@@ -63,6 +64,41 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^PARTIC CONTR "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIAL DISTRIBUTION "), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^FED TAX W/H "), "INVBANKTRAN", "DEBIT"),
+        # Additive mappings from upstream PRs 1/3/4 and the zhou13/tmwoodruff forks.
+        (re.compile(r"^CHECK RECEIVED \(Cash\)$"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^TRANSFER OF ASSETS CHECK RECEIVED "), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^FOREIGN TAX PAID "), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^WIRE TRANSFER TO(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^WIRE TRANSFER FROM(?: |$)"), "INVBANKTRAN", "CREDIT"),
+        (
+            re.compile(r"^Electronic Funds Transfer Received(?: |$)"),
+            "INVBANKTRAN",
+            "CREDIT",
+        ),
+        (re.compile(r"^Check Paid(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^DEBIT CARD PURCHASE(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^DEBIT CARD RETURN(?: |$)"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^BILL PAYMENT(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^CASH ADVANCE(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^ADJUST FEE CHARGED(?: |$)"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^TAX WITHHELD(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^ROLLOVER CASH(?: |$)"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^PART CONTRIB(?: |$)"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^Contributions$"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^Withdrawals$"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^JOURNALED(?: |$)"), "INVBANKTRAN", "OTHER"),
+        (
+            re.compile(r"^TRANSFER OF ASSETS ACAT (?:RECEIVE|RES\.CREDIT) \(Cash\)$"),
+            "INVBANKTRAN",
+            "XFER",
+        ),
+        (re.compile(r"^SHORT-TERM CAP GAIN(?: |$)"), "INCOME", "CGSHORT"),
+        (re.compile(r"^LONG-TERM CAP GAIN(?: |$)"), "INCOME", "CGLONG"),
+        (re.compile(r"^IN LIEU OF FRX SHARE SPINOFF(?: |$)"), "INCOME", "MISC"),
+        (re.compile(r"^DISTRIBUTION(?: |$)"), "TRANSFER", "IN"),
+        (re.compile(r"^TRANSFER OF ASSETS ACAT RECEIVE(?: |$)"), "TRANSFER", "IN"),
+        (re.compile(r"^TRANSFER OF ASSETS ACAT DELIVER(?: |$)"), "TRANSFER", "OUT"),
+        (re.compile(r"^REDEMPTION FROM CORE ACCOUNT(?: |$)"), "SELLSTOCK", "SELL"),
     ]
 
     def __init__(
@@ -176,11 +212,24 @@ class FidelityCSVParser(AbstractStatementParser):
             invest_stmt_line.unit_price = self.parse_decimal(line[5])
             invest_stmt_line.units = self.parse_decimal(line[6])
 
-        elif (
-            invest_stmt_line.trntype == "INCOME"
-            and invest_stmt_line.trntype_detailed == "DIV"
-        ):
+        elif invest_stmt_line.trntype == "TRANSFER":
+            if not hasattr(core_statement, "INVEST_TRANSACTION_TFERACTION"):
+                raise ParseError(
+                    self.cur_record, "Security transfers require patched ofxstatement"
+                )
             invest_stmt_line.security_id = line[2]
+            invest_stmt_line.units = self.parse_decimal(line[6])
+            if line[5]:
+                invest_stmt_line.unit_price = self.parse_decimal(line[5])
+
+        elif invest_stmt_line.trntype == "INCOME":
+            invest_stmt_line.security_id = line[2]
+            if not line[2] and invest_stmt_line.trntype_detailed in (
+                "CGSHORT",
+                "CGLONG",
+            ):
+                invest_stmt_line.trntype = "INVBANKTRAN"
+                invest_stmt_line.trntype_detailed = "CREDIT"
 
         return invest_stmt_line
 
@@ -288,7 +337,10 @@ class FidelityCSVParser(AbstractStatementParser):
                         if value:
                             self.parse_decimal(value)
                     invest_stmt_line = self.parse_record(csv_line)
-                    if invest_stmt_line is None or invest_stmt_line.amount is None:
+                    if invest_stmt_line is None or (
+                        invest_stmt_line.amount is None
+                        and invest_stmt_line.trntype != "TRANSFER"
+                    ):
                         raise ValueError("Missing transaction fields")
                     # Validate immediately so failures retain their source line number.
                     invest_stmt_line.id = "pending"

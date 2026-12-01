@@ -24,6 +24,8 @@ COLUMNS = (
     "Settlement Date",
 )
 ACTIONS = (
+    "TRANSFER OF ASSETS ACAT RECEIVE (Cash)",
+    "TRANSFER OF ASSETS ACAT RES.CREDIT (Cash)",
     "Electronic Funds Transfer Paid",
     "Electronic Funds Transfer Received",
     "TRANSFER OF ASSETS CHECK RECEIVED",
@@ -123,7 +125,18 @@ def synthetic_row(row, index):
     date = (datetime(2000, 1, 1) + timedelta(days=index)).strftime("%m/%d/%Y")
     output = [
         date,
-        action if action == "CHECK RECEIVED (Cash)" else action + " SYNTHETIC",
+        (
+            action
+            if action
+            in (
+                "CHECK RECEIVED (Cash)",
+                "Contributions",
+                "Withdrawals",
+                "TRANSFER OF ASSETS ACAT RECEIVE (Cash)",
+                "TRANSFER OF ASSETS ACAT RES.CREDIT (Cash)",
+            )
+            else action + " SYNTHETIC"
+        ),
         "SYNTH" if row[2] else "",
         "SYNTHETIC DESCRIPTION",
         "Cash",

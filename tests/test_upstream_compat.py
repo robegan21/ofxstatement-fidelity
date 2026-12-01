@@ -1,0 +1,93 @@
+"""Regression coverage for upstream PRs 1/3/4 and zhou13/tmwoodruff formats."""
+
+from decimal import Decimal
+from xml.etree import ElementTree
+
+import pytest
+from ofxstatement import statement as core_statement
+from ofxstatement.exceptions import ParseError
+from ofxstatement.ofx import OfxWriter
+
+from ofxstatement_fidelity.plugin import FidelityCSVParser
+
+
+@pytest.mark.parametrize(
+    "action,detail",
+    [
+        ("CHECK RECEIVED (Cash)", "CREDIT"),
+        ("TRANSFER OF ASSETS CHECK RECEIVED SYNTHETIC", "CREDIT"),
+        ("FOREIGN TAX PAID SYNTHETIC", "DEBIT"),
+        ("WIRE TRANSFER TO BANK SYNTHETIC", "DEBIT"),
+        ("WIRE TRANSFER FROM SYNTHETIC", "CREDIT"),
+        ("Electronic Funds Transfer Received SYNTHETIC", "CREDIT"),
+        ("Check Paid # SYNTHETIC", "DEBIT"),
+        ("DEBIT CARD PURCHASE SYNTHETIC", "DEBIT"),
+        ("DEBIT CARD RETURN SYNTHETIC", "CREDIT"),
+        ("BILL PAYMENT SYNTHETIC", "DEBIT"),
+        ("CASH ADVANCE SYNTHETIC", "DEBIT"),
+        ("ADJUST FEE CHARGED SYNTHETIC", "CREDIT"),
+        ("TAX WITHHELD SYNTHETIC", "DEBIT"),
+        ("ROLLOVER CASH SYNTHETIC", "CREDIT"),
+        ("PART CONTRIB SYNTHETIC", "CREDIT"),
+        ("Contributions", "CREDIT"),
+        ("Withdrawals", "DEBIT"),
+        ("JOURNALED SYNTHETIC", "OTHER"),
+        ("TRANSFER OF ASSETS ACAT RECEIVE (Cash)", "XFER"),
+        ("TRANSFER OF ASSETS ACAT RES.CREDIT (Cash)", "XFER"),
+    ],
+)
+def test_upstream_cash_actions(csv_file, transaction, action, detail):
+    transaction[1] = action
+    transaction[2] = ""
+    line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
+    assert line.trntype == "INVBANKTRAN"
+    assert line.trntype_detailed == detail
+
+
+@pytest.mark.parametrize(
+    "action,detail",
+    [
+        ("SHORT-TERM CAP GAIN SYNTHETIC", "CGSHORT"),
+        ("LONG-TERM CAP GAIN SYNTHETIC", "CGLONG"),
+        ("IN LIEU OF FRX SHARE SPINOFF SYNTHETIC", "MISC"),
+    ],
+)
+def test_upstream_security_income(csv_file, transaction, action, detail):
+    transaction[1] = action
+    line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
+    assert (line.trntype, line.trntype_detailed) == ("INCOME", detail)
+    assert line.security_id == "SYNTH"
+
+
+@pytest.mark.parametrize(
+    "action,direction",
+    [
+        ("DISTRIBUTION SYNTHETIC", "IN"),
+        ("TRANSFER OF ASSETS ACAT RECEIVE SYNTHETIC", "IN"),
+        ("TRANSFER OF ASSETS ACAT DELIVER SYNTHETIC", "OUT"),
+    ],
+)
+def test_security_transfers_require_capable_core(
+    csv_file, transaction, action, direction
+):
+    transaction[1] = action
+    transaction[10] = "0"
+    parser = FidelityCSVParser(csv_file([transaction]))
+    if not hasattr(core_statement, "INVEST_TRANSACTION_TFERACTION"):
+        with pytest.raises(ParseError) as caught:
+            parser.parse()
+        assert "patched ofxstatement" in caught.value.message
+        return
+    statement = parser.parse()
+    line = statement.invest_lines[0]
+    assert (line.trntype, line.trntype_detailed) == ("TRANSFER", direction)
+    assert line.units == Decimal("4")
+    xml = OfxWriter(statement).toxml()
+    root = ElementTree.fromstring(xml[xml.index("<OFX>") :])
+    assert root.findtext(".//TFERACTION") == direction
+
+
+def test_core_redemption_is_a_security_sale(csv_file, transaction):
+    transaction[1] = "REDEMPTION FROM CORE ACCOUNT SYNTHETIC"
+    line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
+    assert (line.trntype, line.trntype_detailed) == ("SELLSTOCK", "SELL")

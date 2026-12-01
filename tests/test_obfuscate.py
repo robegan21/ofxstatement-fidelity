@@ -88,3 +88,27 @@ def test_scrubber_accepts_and_removes_account_columns(csv_file, transaction):
         csv_file([transaction + ["PRIVATE_NAME", "PRIVATE_NUMBER"]], header)
     )
     assert "PRIVATE" not in Path(output).read_text()
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "TRANSFER OF ASSETS ACAT RECEIVE (Cash)",
+        "TRANSFER OF ASSETS ACAT RES.CREDIT (Cash)",
+        "Contributions",
+        "Withdrawals",
+    ],
+)
+def test_scrubber_preserves_cash_action_category(csv_file, transaction, action):
+    from ofxstatement_fidelity.plugin import FidelityCSVParser
+
+    transaction[1] = action
+    transaction[2] = ""
+    original = csv_file([transaction])
+    before = FidelityCSVParser(original).parse().invest_lines[0]
+    output = obfuscator.obfuscate(original)
+    after = FidelityCSVParser(output).parse().invest_lines[0]
+    assert (before.trntype, before.trntype_detailed) == (
+        after.trntype,
+        after.trntype_detailed,
+    )

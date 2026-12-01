@@ -10,7 +10,7 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
   - **Buys/Sells:** Stocks, ETFs, Mutual Funds.
   - **Income:** Dividends (Cash or Reinvested), Interest.
   - **Transfers:** EFT, Direct Deposit, Direct Debit.
-  - **Fees:** Commissions, Foreign Tax, ADRA Fees.
+  - **Fees:** Combined commission/fee columns and foreign-tax cash transactions.
 
 Trade commissions and fees are combined into OFX `FEES` on both core versions. The CSV net amount is preserved as `TOTAL`; costs are not subtracted a second time. Separate commission reporting is not available through this compatibility mapping.
 
@@ -85,11 +85,11 @@ Import the resulting `history.ofx` file into GnuCash or your preferred finance s
 
 ## Known Limitations
 
-### Splits and Spin-offs
+### Stock distributions, transfers, and splits
 
-Fidelity does not provide ratio information for stock splits in their CSV export, which is required for the OFX `<SPLIT>` element. Additionally, GnuCash has limited support for importing OFX `<SPLIT>` elements.
+Stock distributions and ACAT security transfers use `TRANSFER` with an explicit `IN`/`OUT` direction. These transactions require the patched core with `TFERACTION` support; production 0.9.3 receives an explicit error. Cash transfers, check receipts, wire transfers, card transactions, capital gains, and cash-in-lieu income work with both core versions.
 
-To ensure data is at least imported, this plugin generates `<TRANSFER>` transactions for splits and spin-offs. You will likely see a warning or a generic transfer in your ledger.
+Fidelity does not provide a reliable ratio for every stock split. Unsupported split actions produce a parse error and require manual handling; the converter does not invent a split ratio or silently omit them.
 
 **Recommendation for GnuCash:**
 A common approach is to manually edit the imported transaction:
@@ -102,6 +102,12 @@ A common approach is to manually edit the imported transaction:
 
 
 This preserves the per-share gain calculations, though the date may not perfectly align for long-term capital gain tax tracking.
+
+### Upstream compatibility
+
+This fork adapts the transaction additions from [PR #1](https://github.com/mooredan/ofxstatement-fidelity/pull/1), [PR #3](https://github.com/mooredan/ofxstatement-fidelity/pull/3), and [PR #4](https://github.com/mooredan/ofxstatement-fidelity/pull/4), plus header/account/date and cash-action formats from the [zhou13](https://github.com/zhou13/ofxstatement-fidelity) and [tmwoodruff](https://github.com/tmwoodruff/ofxstatement-fidelity) forks. The transfer support follows [core PR #378](https://github.com/kedder/ofxstatement/pull/378), already present in the patched core. Capital gains with a security symbol retain their `CGSHORT`/`CGLONG` income classification; exports without a symbol retain a cash-credit mapping.
+
+Unknown transaction types fail with a line number and a generic message. Source transaction text is not included in error messages. Optional `Account`/`Account Number` columns are accepted, and multiple source account numbers in one file are rejected. Explicit `account`/`currency` settings override derived metadata; otherwise the account number column takes priority over the filename.
 
 ## Development & Contributing
 

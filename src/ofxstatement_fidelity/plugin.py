@@ -6,6 +6,7 @@ from typing import Dict, Optional, Any, TextIO
 from os import path
 
 from ofxstatement.plugin import Plugin
+from ofxstatement.exceptions import ParseError
 from ofxstatement.parser import AbstractStatementParser
 from ofxstatement.statement import Statement, InvestStatementLine, StatementLine
 
@@ -23,6 +24,21 @@ class FidelityCSVParser(AbstractStatementParser):
 
     date_format: str = "%Y-%m-%d"
     cur_record: int = 0
+    columns = (
+        "Run Date",
+        "Action",
+        "Symbol",
+        "Description",
+        "Type",
+        "Price",
+        "Quantity",
+        "Commission",
+        "Fees",
+        "Accrued Interest",
+        "Amount",
+        "Cash Balance",
+        "Settlement Date",
+    )
 
     # Pre-compile regex patterns for performance
     mappings = [
@@ -148,11 +164,24 @@ class FidelityCSVParser(AbstractStatementParser):
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
             reader = csv.reader(self.fin)
+            column_order = None
 
             for csv_line in reader:
                 self.cur_record += 1
                 if not csv_line:
                     continue
+                names = [value.strip().removesuffix(" ($)") for value in csv_line]
+                if "Run Date" in names:
+                    if len(names) != len(self.columns) or set(names) != set(
+                        self.columns
+                    ):
+                        raise ParseError(
+                            self.cur_record, "Invalid or ambiguous CSV header"
+                        )
+                    column_order = [names.index(column) for column in self.columns]
+                    continue
+                if column_order is not None and len(csv_line) == len(column_order):
+                    csv_line = [csv_line[index] for index in column_order]
                 invest_stmt_line = self.parse_record(csv_line)
                 if invest_stmt_line:
                     # Note: We do NOT validate here because IDs are assigned later

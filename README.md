@@ -17,27 +17,32 @@ Trade commissions and fees are combined into OFX `FEES` on both core versions. T
 ## Installation
 
 ### For Users
-If you simply want to use the plugin, install it directly from the source:
+For production `ofxstatement` 0.9.3, use an isolated environment and the reviewed runtime lock:
 
 ```bash
-pip3 install --user .
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --require-hashes -r requirements/production.txt
+python -m pip install --no-deps .
 
 ```
 
 ### For Developers
 
-To set up a development environment to modify the code or run tests:
+To use this plugin with the patched sibling core repository, install the core first and preserve that choice when installing the plugin:
 
 ```bash
-# Install in editable mode
-pip3 install --user -e .
-
-# Install build/test dependencies
-pip3 install build pytest mypy
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e ../ofxstatement
+python -m pip install --no-deps -e .
+python -m pip install pytest black mypy build
 
 ```
 
-*(Note: If you prefer `pipenv`, you can still use `pipenv sync --dev` and `pipenv shell` as configured in the Pipfile.)*
+The patched core requires Python 3.11 or newer. Do not apply `requirements/production.txt` to that environment: its explicit 0.9.3 pin would replace the patched core. The plugin metadata accepts compatible 0.9.x core releases; the exact runtime lock is an explicit production installation choice. Build-time and development tools are separate from runtime dependencies.
+
+Review versions, release hashes, and advisory results when updating `requirements/production.txt`; hashes identify approved artifacts and do not establish that a package is trustworthy. CI uses the production lock, immutable action revisions, and read-only repository permissions.
 
 ## Configuration
 

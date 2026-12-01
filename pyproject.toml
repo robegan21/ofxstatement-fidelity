@@ -23,7 +23,7 @@ classifiers = [
 ]
 keywords = ["ofx", "banking", "statement", "plugin", "ofxstatement", "fidelity", "csv"]
 dependencies = [
-  "ofxstatement",
+  "ofxstatement>=0.9.3,<1",
 ]
 
 [project.urls]

@@ -1,0 +1,19 @@
+# Reviewed production 0.9.3 runtime, including Python 3.9 backports.
+# Refresh versions and SHA-256 hashes from PyPI after review; run pip-audit.
+# Install with: python -m pip install --require-hashes -r requirements/production.txt
+
+ofxstatement==0.9.3 \
+    --hash=sha256:092285583f5d1784ddccf1f1b8427ed39839ea67d76a7ea65ec0af52edfe9a59 \
+    --hash=sha256:e56f0bdaad75057bc3e091d8983b7c61aa2f71a5e22afc8164ce5238e777a73e
+
+platformdirs==4.4.0 \
+    --hash=sha256:abd01743f24e5287cd7a5db3752faf1a2d65353f38ec26d98e25a6db65958c85 \
+    --hash=sha256:ca753cf4d81dc309bc67b0ea38fd15dc97bc30ce419a7f58d13eb3bf14c4febf
+
+importlib-metadata==8.7.0 ; python_version < "3.10" \
+    --hash=sha256:e5dd1551894c77868a30651cef00984d50e1002d06942a7101d34870c5f02afd \
+    --hash=sha256:d13b81ad223b890aa16c5471f2ac3056cf76c5f10f82d6f9292f0b415f389000
+
+zipp==3.23.0 ; python_version < "3.10" \
+    --hash=sha256:071652d6115ed432f5ce1d34c336c0adfd6a884660d1e9712a256d3d3bd4b14e \
+    --hash=sha256:a07157588a12518c9d4034df3fbbee09c814741a33ff63c05fa29d26a2404166

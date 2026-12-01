@@ -32,6 +32,9 @@ class FidelityCSVParser(AbstractStatementParser):
 
     date_format: str = "%Y-%m-%d"
     cur_record: int = 0
+    invalid_xml_text = re.compile(
+        r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
+    )
     columns = (
         "Run Date",
         "Action",
@@ -138,6 +141,15 @@ class FidelityCSVParser(AbstractStatementParser):
         number = D(value.replace(",", "").replace(" ", ""))
         if not number.is_finite():
             raise ValueError("Numeric values must be finite")
+        if (
+            re.fullmatch(
+                r"[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?",
+                value.strip(),
+                flags=re.ASCII,
+            )
+            is None
+        ):
+            raise ValueError("Invalid US numeric grouping")
         return number
 
     def parse_value(self, value: Optional[str], field: str) -> Any:
@@ -316,6 +328,10 @@ class FidelityCSVParser(AbstractStatementParser):
                 if len(csv_line) != expected_width:
                     raise ParseError(
                         self.cur_record, "Transaction column count differs from header"
+                    )
+                if any(self.invalid_xml_text.search(value) for value in csv_line):
+                    raise ParseError(
+                        self.cur_record, "Invalid XML character in transaction"
                     )
                 if account_column is not None:
                     row_account = csv_line[account_column].strip()

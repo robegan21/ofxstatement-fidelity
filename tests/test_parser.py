@@ -10,6 +10,12 @@ def test_parse_decimal_rejects_nonfinite_values(value):
         FidelityCSVParser("dummy.csv").parse_decimal(value)
 
 
+@pytest.mark.parametrize("value", ["1,23", "1,234,56", "1 2", "12,34.56"])
+def test_parse_decimal_rejects_ambiguous_grouping(value):
+    with pytest.raises(ValueError):
+        FidelityCSVParser("dummy.csv").parse_decimal(value)
+
+
 def test_parse_decimal_us_format():
     """
     Ensure the parser handles US-style numbers with thousands separators.

@@ -195,3 +195,10 @@ def test_parser_reuse_does_not_duplicate_transactions(csv_file, transaction):
     second = parser.parse()
     assert len(second.invest_lines) == 1
     assert [line.id for line in second.invest_lines] == first_ids
+
+
+def test_invalid_xml_text_is_rejected_before_serialization(csv_file, transaction):
+    transaction[1] = "YOU BOUGHT PRIVATE\x00INVALID_XML"
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(csv_file([transaction])).parse()
+    assert "PRIVATE" not in caught.value.message

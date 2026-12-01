@@ -15,6 +15,11 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
 
 Trade commissions and fees are combined into OFX `FEES` on both core versions. For ordinary stock trades the CSV net amount is preserved as `TOTAL`; costs are not subtracted a second time. Treasury accrued interest is separated as described below. Separate commission reporting is not available through this compatibility mapping.
 
+Standalone `FEE CHARGED` entries, including ADR fees in cash or margin accounts,
+are exported as cash transactions (`INVBANKTRAN` with `TRNTYPE=FEE`). The CSV
+amount is preserved once; the row does not buy or sell security units or add a
+second trade fee. `ADJUST FEE CHARGED` retains its existing cash-credit mapping.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

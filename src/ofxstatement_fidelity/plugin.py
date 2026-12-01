@@ -90,6 +90,7 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^DEBIT CARD RETURN(?: |$)"), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^BILL PAYMENT(?: |$)"), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^CASH ADVANCE(?: |$)"), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^FEE CHARGED(?: |$)"), "INVBANKTRAN", "FEE"),
         (re.compile(r"^ADJUST FEE CHARGED(?: |$)"), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^TAX WITHHELD(?: |$)"), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^ROLLOVER CASH(?: |$)"), "INVBANKTRAN", "CREDIT"),

@@ -1,2 +1,6 @@
 include README.md
 include LICENSE.txt
+include requirements/build.txt
+include requirements/production.txt
+include tools/obfuscate.py
+include tests/conftest.py

@@ -15,7 +15,8 @@ install:
 # Build the distributable package (wheel/sdist) for PyPI
 .PHONY: build
 build:
-	$(PYTHON) -m build
+	$(PYTHON) -m pip install --require-hashes -r requirements/build.txt
+	$(PYTHON) -m build --no-isolation
 
 # --- Quality Assurance ---
 

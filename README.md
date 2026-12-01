@@ -16,14 +16,16 @@ Trade commissions and fees are combined into OFX `FEES` on both core versions. T
 
 ## Installation
 
+The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.
+
 ### For Users
 For production `ofxstatement` 0.9.3, use an isolated environment and the reviewed runtime lock:
 
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install --require-hashes -r requirements/production.txt
-python -m pip install --no-deps .
+python -m pip install --require-hashes -r requirements/build.txt -r requirements/production.txt
+python -m pip install --no-build-isolation --no-deps .
 
 ```
 
@@ -35,7 +37,8 @@ To use this plugin with the patched sibling core repository, install the core fi
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e ../ofxstatement
-python -m pip install --no-deps -e .
+python -m pip install --require-hashes -r requirements/build.txt
+python -m pip install --no-build-isolation --no-deps -e .
 python -m pip install pytest black mypy build
 
 ```
@@ -43,6 +46,8 @@ python -m pip install pytest black mypy build
 The patched core requires Python 3.11 or newer. Do not apply `requirements/production.txt` to that environment: its explicit 0.9.3 pin would replace the patched core. The plugin metadata accepts compatible 0.9.x core releases; the exact runtime lock is an explicit production installation choice. Build-time and development tools are separate from runtime dependencies.
 
 Review versions, release hashes, and advisory results when updating `requirements/production.txt`; hashes identify approved artifacts and do not establish that a package is trustworthy. CI uses the production lock, immutable action revisions, and read-only repository permissions.
+
+CI builds a wheel and tests its installer metadata on Python 3.10–3.14. To include these distribution tests locally, build a wheel and set `FIDELITY_DIST` to its output directory when running pytest. The tests use pip's offline wheel selection to verify rejection of Python 3.9 and acceptance of Python 3.10 without installing anything.
 
 ## Configuration
 
@@ -132,7 +137,8 @@ make test
 To build a distributable wheel:
 
 ```bash
-python3 -m build
+python -m pip install --require-hashes -r requirements/build.txt
+python -m build --no-isolation
 
 ```
 

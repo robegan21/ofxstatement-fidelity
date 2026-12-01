@@ -321,6 +321,8 @@ class FidelityCSVParser(AbstractStatementParser):
         line.trntype_detailed = None
         line.units = face_value if buying else -face_value
         # As in upstream PR #2, cash precision avoids rounded CSV price errors.
+        # A CSV redemption price of $1 per face dollar becomes OFX 100% of par.
+        # This scales UNITPRICE only; the cash amount above is never divided by 100.
         line.unit_price = principal * 100 / face_value
         line.accrued_interest = accrued if row[9] else None
         if row[12]:

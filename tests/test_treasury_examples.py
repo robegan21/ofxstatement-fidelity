@@ -58,7 +58,9 @@ def test_examples_retain_export_shape_with_fictional_identifiers(treasury_exampl
             assert datetime.strptime(row["Settlement Date"], "%m/%d/%Y") >= date
 
 
-def test_illustrative_face_value_model_is_internally_consistent(treasury_example):
+def test_transaction_specific_price_conventions_are_internally_consistent(
+    treasury_example,
+):
     _, _, _, _, rows = treasury_example
     purchased_face = defaultdict(lambda: D(0))
     for row in rows:
@@ -73,8 +75,8 @@ def test_illustrative_face_value_model_is_internally_consistent(treasury_example
             assert row["Settlement Date"]
         elif row["Action"].startswith("REDEMPTION PAYOUT "):
             assert quantity < 0
-            assert D(row["Price ($)"]) == D(100)
-            assert amount == -quantity
+            assert D(row["Price ($)"]) == D(1)
+            assert amount == abs(quantity) * D(row["Price ($)"])
             assert row["Settlement Date"] == ""
         else:
             assert row["Action"].startswith("INTEREST ")

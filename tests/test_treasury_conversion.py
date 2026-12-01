@@ -1,4 +1,4 @@
-"""Treasury prices are per $100 of face value, confirmed by the maintainer."""
+"""Treasury purchases quote per $100; redemption CSVs quote $1 per face dollar."""
 
 import csv
 from collections import Counter
@@ -127,6 +127,35 @@ def test_note_sales_use_negative_face_units_and_correct_reason(
     assert line.unit_price == D("100")
     assert line.amount == D("2000")
     assert line.debt_sell_reason == reason
+
+
+@pytest.mark.parametrize("kind", ["BILL", "NOTE"])
+@pytest.mark.parametrize("quantity", ["2000", "-2000"])
+@pytest.mark.parametrize("with_charges", [False, True])
+def test_one_dollar_redemption_quote_preserves_full_cash_payout(
+    treasury_core, csv_file, transaction, kind, quantity, with_charges
+):
+    row = treasury_row(transaction, kind=kind, action="REDEMPTION PAYOUT")
+    fees = D("6") if with_charges else D(0)
+    accrued = D("8") if with_charges and kind == "NOTE" else D(0)
+    raw_cash = D("2000") - fees + accrued
+    row[5], row[6], row[10] = "1.00000", quantity, str(raw_cash)
+    row[7], row[8] = ("5", "1") if with_charges else ("", "")
+    row[9] = str(accrued) if accrued else ""
+    statement = FidelityCSVParser(csv_file([row])).parse()
+    line = statement.invest_lines[0]
+    assert (line.trntype, line.debt_sell_reason) == ("SELLDEBT", "MATURITY")
+    assert line.units == D("-2000")
+    assert line.unit_price == D("100")
+    assert line.amount == D("2000") - fees
+    assert line.amount + (line.accrued_interest or D(0)) == raw_cash
+    xml = OfxWriter(statement).toxml()
+    root = ElementTree.fromstring(xml[xml.index("<OFX>") :])
+    total = root.findtext(".//INVSELL/TOTAL")
+    price = root.findtext(".//INVSELL/UNITPRICE")
+    assert total is not None and D(total) == D("2000") - fees
+    assert price is not None and D(price) == D("100")
+    assert D(total) + D(root.findtext(".//SELLDEBT/ACCRDINT", "0")) == raw_cash
 
 
 def test_note_sale_separates_received_accrued_interest(

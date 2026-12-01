@@ -2,6 +2,7 @@ import pytest
 from decimal import Decimal
 
 from ofxstatement.exceptions import ParseError
+from ofxstatement.ofx import OfxWriter
 from ofxstatement_fidelity.plugin import FidelityCSVParser
 
 
@@ -139,3 +140,24 @@ def test_malformed_csv_has_safe_parse_error(csv_file, transaction):
     with pytest.raises(ParseError) as caught:
         FidelityCSVParser(filename).parse()
     assert "PRIVATE" not in caught.value.message
+
+
+@pytest.mark.parametrize("action", ["YOU BOUGHT SYNTHETIC", "YOU SOLD SYNTHETIC"])
+@pytest.mark.parametrize(
+    "commission,fees,total", [("5", "1", "6"), ("5", "", "5"), ("", "1", "1")]
+)
+def test_trade_costs_preserve_commission(
+    csv_file, transaction, action, commission, fees, total
+):
+    transaction[1] = action
+    transaction[7], transaction[8] = commission, fees
+    statement = FidelityCSVParser(csv_file([transaction])).parse()
+    assert statement.invest_lines[0].fees == Decimal(total)
+    xml = OfxWriter(statement).toxml()
+    from xml.etree import ElementTree
+
+    root = ElementTree.fromstring(xml[xml.index("<OFX>") :])
+    fee_text = root.findtext(".//FEES")
+    total_text = root.findtext(".//TOTAL")
+    assert fee_text is not None and Decimal(fee_text) == Decimal(total)
+    assert total_text is not None and Decimal(total_text) == Decimal("-100")

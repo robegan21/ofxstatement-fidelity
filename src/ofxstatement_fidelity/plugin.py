@@ -141,8 +141,10 @@ class FidelityCSVParser(AbstractStatementParser):
         invest_stmt_line.memo = line[1]
 
         # Common fields
-        if line[8]:
-            invest_stmt_line.fees = self.parse_decimal(line[8])
+        if line[7] or line[8]:
+            invest_stmt_line.fees = sum(
+                (self.parse_decimal(value) for value in line[7:9] if value), D(0)
+            )
         if line[10]:
             invest_stmt_line.amount = self.parse_decimal(line[10])
 

@@ -12,6 +12,8 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
   - **Transfers:** EFT, Direct Deposit, Direct Debit.
   - **Fees:** Commissions, Foreign Tax, ADRA Fees.
 
+Trade commissions and fees are combined into OFX `FEES` on both core versions. The CSV net amount is preserved as `TOTAL`; costs are not subtracted a second time. Separate commission reporting is not available through this compatibility mapping.
+
 ## Installation
 
 ### For Users

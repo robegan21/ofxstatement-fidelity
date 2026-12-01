@@ -1,5 +1,7 @@
 import csv
 import re
+import hashlib
+import json
 from decimal import Decimal, Decimal as D, DecimalException
 from datetime import datetime
 from typing import Dict, Optional, Any, TextIO
@@ -15,7 +17,7 @@ class FidelityPlugin(Plugin):
     """Fidelity CSV plugin for ofxstatement"""
 
     def get_parser(self, filename: str) -> "FidelityCSVParser":
-        return FidelityCSVParser(filename)
+        return FidelityCSVParser(filename, self.settings.get("id_strategy", "stable"))
 
 
 class FidelityCSVParser(AbstractStatementParser):
@@ -58,9 +60,12 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^FED TAX W/H "), "INVBANKTRAN", "DEBIT"),
     ]
 
-    def __init__(self, filename: str) -> None:
+    def __init__(self, filename: str, id_strategy: str = "stable") -> None:
         super().__init__()
+        if id_strategy not in ("stable", "legacy"):
+            raise ValueError("id_strategy must be stable or legacy")
         self.filename = filename
+        self.id_strategy = id_strategy
         self.statement = Statement()
         self.statement.broker_id = "Fidelity"
         self.statement.currency = "USD"
@@ -172,11 +177,37 @@ class FidelityCSVParser(AbstractStatementParser):
         except csv.Error:
             raise ParseError(reader.line_num, "Malformed CSV record") from None
 
+    def transaction_identity(self, row):
+        # Canonical decimal tuples avoid context rounding and huge exponent expansion.
+        def number_identity(value):
+            number = self.parse_decimal(value or "0")
+            if not number:
+                return "0"
+            parts = number.as_tuple()
+            digits = "".join(str(digit) for digit in parts.digits)
+            significant = digits.rstrip("0")
+            return [
+                parts.sign,
+                significant,
+                int(parts.exponent) + len(digits) - len(significant),
+            ]
+
+        return [
+            "fidelity:2",
+            self.statement.account_id,
+            self.statement.currency,
+            self.parse_fidelity_date(row[0]).isoformat(),
+            row[1:5],
+            [number_identity(value) for value in row[5:11]],
+            self.parse_fidelity_date(row[12] or row[0]).isoformat(),
+        ]
+
     def parse(self) -> Statement:
         """Main entry point for parsers"""
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
             column_order = None
+            identities = {}
 
             for csv_line in self.read_rows(self.fin):
                 if not csv_line or all(
@@ -221,6 +252,7 @@ class FidelityCSVParser(AbstractStatementParser):
                         self.cur_record, "Invalid or unsupported transaction fields"
                     ) from None
                 self.statement.invest_lines.append(invest_stmt_line)
+                identities[invest_stmt_line] = csv_line
 
             if column_order is None:
                 raise ParseError(self.cur_record, "Missing CSV header")
@@ -237,7 +269,12 @@ class FidelityCSVParser(AbstractStatementParser):
 
             # Generate IDs sequentially after sorting and VALIDATE
             for invest_line in self.statement.invest_lines:
-                new_id = self.id_generator.create_id(invest_line.date)
+                if self.id_strategy == "legacy":
+                    new_id = self.id_generator.create_id(invest_line.date)
+                else:
+                    new_id = self.id_generator.create_stable_id(
+                        self.transaction_identity(identities[invest_line])
+                    )
                 invest_line.id = new_id
                 # Now that ID exists, we can validate the line
                 invest_line.assert_valid()
@@ -258,6 +295,14 @@ class IdGenerator:
 
     def __init__(self) -> None:
         self.date_count: Dict[datetime, int] = {}
+        self.content_count: Dict[str, int] = {}
+
+    def create_stable_id(self, identity) -> str:
+        encoded = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        count = self.content_count.get(digest, 0) + 1
+        self.content_count[digest] = count
+        return digest if count == 1 else f"{digest}-{count}"
 
     def create_id(self, date) -> str:
         self.date_count[date] = self.date_count.get(date, 0) + 1

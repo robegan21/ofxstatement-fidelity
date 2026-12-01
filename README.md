@@ -5,7 +5,7 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
 ## Features
 
 - **Robust Parsing:** Handles standard Fidelity CSV exports, including US-style number formatting (e.g., `"1,234.56"`), Excel BOMs, and various date formats.
-- **Stable IDs:** Generates unique transaction IDs based on the date and chronological sorting. This ensures that `20250101-1` is always the same transaction, preventing duplicates when you import the same date range twice.
+- **Stable IDs:** Uses a versioned SHA-256 fingerprint of the account, currency, and normalized transaction content. IDs survive row reordering, overlapping exports, and numeric formatting changes. Running cash balances are excluded.
 - **Smart Mapping:** Supports a wide range of transaction types:
   - **Buys/Sells:** Stocks, ETFs, Mutual Funds.
   - **Income:** Dividends (Cash or Reinvested), Interest.
@@ -46,8 +46,15 @@ After installation, configure `ofxstatement` to use this plugin. Add the followi
 plugin = fidelity
 currency = USD
 account = fidelity
+id_strategy = stable
 
 ```
+
+### Migrating existing imports
+
+Stable IDs replace the old `YYYYMMDD-N` IDs. Reimporting dates previously imported with the old IDs can create duplicates in your accounting software. Back up your ledger and use a clean date boundary when switching. To retain the previous IDs for an existing ledger, set `id_strategy = legacy` in its configuration section; legacy IDs remain dependent on the contents and order of each export.
+
+Without bank-issued transaction identifiers, truly identical same-day transactions cannot be distinguished across partial exports. The converter preserves their multiplicity using occurrence suffixes, but importing a subset of otherwise identical transactions can still be ambiguous. Changes to transaction content or settlement dates also change the fingerprint.
 
 ## Usage
 

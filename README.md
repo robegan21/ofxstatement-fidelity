@@ -118,16 +118,18 @@ python3 -m build
 
 If you encounter a transaction type that causes a crash or is not parsed correctly:
 
-1. **Obfuscate your data:** Do **not** upload raw financial statements to GitHub. Use the included tool to scrub personal data (Account IDs, Balances, Descriptions):
+1. **Generate synthetic data:** Do **not** upload raw financial statements to GitHub. The included tool replaces text, symbols, dates, account identifiers, and numeric magnitudes with synthetic values. It retains recognized action categories and numeric presence/sign/zero so the example remains useful:
 ```bash
 python3 tools/obfuscate.py ~/Downloads/History_for_Account_REAL.csv
 
 ```
 
 
-This creates a safe version (e.g., `History_for_Account_TEST1234.csv`) with randomized values and sanitized strings.
-2. **Verify:** Open the output file to ensure no PII remains.
-3. **Submit:** Open an issue and attach the obfuscated CSV (or the specific line causing the error) so we can add the missing regex mapping.
+This creates a new `History_for_Account_TEST*.csv` beside the input, with owner-only permissions on POSIX. It never overwrites an existing file. Unsupported schemas, malformed numbers, and unknown action categories cause an error before output is created; create a synthetic example manually for unsupported actions. The generator uses only Python's standard library and does not transmit data.
+2. **Verify:** Inspect the generated example for privacy and confirm that it still reproduces the problem. Synthetic dates and values may change the behavior you are investigating.
+3. **Submit:** Open an issue and attach only the verified synthetic example.
+
+All checked-in CSV fixtures are synthetic, including `History_for_Account_2TB000009.csv`, whose provenance was confirmed by the fork maintainer. The `TEST` prefix alone is not evidence that a CSV is safe to publish.
 
 ## References
 

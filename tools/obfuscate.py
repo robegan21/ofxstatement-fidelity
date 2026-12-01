@@ -1,139 +1,187 @@
+"""Generate a synthetic reproducer; never copy arbitrary input text to output."""
+
 import csv
-import sys
 import os
-import random
-import re
-from decimal import Decimal
+import secrets
+import sys
+import tempfile
+from datetime import datetime, timedelta
+from decimal import Decimal, DecimalException
+
+COLUMNS = (
+    "Run Date",
+    "Action",
+    "Symbol",
+    "Description",
+    "Type",
+    "Price",
+    "Quantity",
+    "Commission",
+    "Fees",
+    "Accrued Interest",
+    "Amount",
+    "Cash Balance",
+    "Settlement Date",
+)
+ACTIONS = (
+    "Electronic Funds Transfer Paid",
+    "Electronic Funds Transfer Received",
+    "TRANSFER OF ASSETS CHECK RECEIVED",
+    "TRANSFER OF ASSETS ACAT RECEIVE",
+    "TRANSFER OF ASSETS ACAT RES.CREDIT",
+    "TRANSFER OF ASSETS ACAT DELIVER",
+    "IN LIEU OF FRX SHARE SPINOFF",
+    "REDEMPTION FROM CORE ACCOUNT",
+    "WIRE TRANSFER TO BANK",
+    "WIRE TRANSFER FROM",
+    "WIRE TRANSFER TO",
+    "SHORT-TERM CAP GAIN",
+    "LONG-TERM CAP GAIN",
+    "DIVIDEND RECEIVED",
+    "PARTIAL DISTRIBUTION",
+    "CHECK RECEIVED (Cash)",
+    "DIRECT DEPOSIT",
+    "TRANSFERRED FROM",
+    "TRANSFERRED TO",
+    "INTEREST EARNED",
+    "DIRECT DEBIT",
+    "PARTIC CONTR",
+    "PART CONTRIB",
+    "CONTRIBUTION",
+    "REINVESTMENT",
+    "YOU BOUGHT",
+    "YOU SOLD",
+    "FED TAX W/H",
+    "FOREIGN TAX PAID",
+    "DISTRIBUTION",
+    "ROLLOVER CASH",
+    "TAX WITHHELD",
+    "Check Paid",
+    "DEBIT CARD PURCHASE",
+    "DEBIT CARD RETURN",
+    "BILL PAYMENT",
+    "CASH ADVANCE",
+    "ADJUST FEE CHARGED",
+    "JOURNALED",
+    "Contributions",
+    "Withdrawals",
+)
+
 
 def randomize_value(val_str, min_val=1, max_val=1000, decimals=2):
-    """Generates a random decimal maintaining the sign of the original."""
+    """Retain only numeric presence, zero, and sign; reject malformed values."""
     val_str = val_str.strip()
-    if not val_str:
+    if val_str in ("", "--"):
         return None
-    
     try:
-        # Remove existing commas to parse
-        orig_val = float(val_str.replace(',', ''))
-    except ValueError:
-        return None
+        original = Decimal(val_str.replace(",", ""))
+    except DecimalException:
+        raise ValueError("Invalid numeric field") from None
+    if not original.is_finite():
+        raise ValueError("Non-finite numeric field")
+    if not original:
+        return Decimal(0)
+    scale = 10**decimals
+    magnitude = (
+        Decimal(secrets.randbelow((max_val - min_val) * scale + 1) + min_val * scale)
+        / scale
+    )
+    return -magnitude if original < 0 else magnitude
 
-    if orig_val == 0:
-        return Decimal("0.00")
 
-    # Generate random magnitude
-    new_mag = random.uniform(min_val, max_val)
-    
-    # Preserve sign
-    if orig_val < 0:
-        new_mag = -new_mag
+def synthetic_row(row, index):
+    action = next(
+        (
+            prefix
+            for prefix in ACTIONS
+            if row[1] == prefix or row[1].startswith(prefix + " ")
+        ),
+        None,
+    )
+    if action is None:
+        raise ValueError("Unsupported action; create a synthetic example manually")
+    numbers = [
+        randomize_value(
+            value,
+            min_val=0 if index in (7, 8, 9) else 10,
+            max_val=5 if index in (7, 8, 9) else 200,
+        )
+        for index, value in enumerate(row[5:12], 5)
+    ]
+    if numbers[5] is None:
+        raise ValueError("Missing transaction amount")
+    if (
+        action in ("YOU BOUGHT", "YOU SOLD", "REINVESTMENT")
+        and numbers[0]
+        and numbers[1]
+    ):
+        principal = abs(numbers[0] * numbers[1])
+        costs = sum(
+            (abs(value) for value in numbers[2:5] if value is not None), Decimal(0)
+        )
+        numbers[5] = -(principal + costs) if numbers[5] < 0 else principal - costs
+    date = (datetime(2000, 1, 1) + timedelta(days=index)).strftime("%m/%d/%Y")
+    output = [
+        date,
+        action if action == "CHECK RECEIVED (Cash)" else action + " SYNTHETIC",
+        "SYNTH" if row[2] else "",
+        "SYNTHETIC DESCRIPTION",
+        "Cash",
+    ]
+    output.extend("" if value is None else str(value) for value in numbers)
+    output[11] = str(Decimal(50000) + index)
+    output.append(date if row[12] else "")
+    return output
 
-    # Round
-    return Decimal(f"{new_mag:.{decimals}f}")
 
 def obfuscate(input_path):
-    filename = os.path.basename(input_path)
-    
-    # Obfuscate Filename
-    if "History_for_Account_" in filename:
-        new_account_id = f"TEST{random.randint(1000, 9999)}"
-        new_filename = f"History_for_Account_{new_account_id}.csv"
-    else:
-        new_filename = "obfuscated_" + filename
+    """Validate the whole input before creating a new private synthetic CSV."""
+    rows = []
+    order = None
+    try:
+        with open(input_path, "r", encoding="utf-8-sig", newline="") as stream:
+            for row in csv.reader(stream, strict=True):
+                if not row or all(not value.strip("\ufeff \t") for value in row):
+                    continue
+                names = [value.strip().removesuffix(" ($)") for value in row]
+                if "Run Date" in names:
+                    if len(names) != len(COLUMNS) or set(names) != set(COLUMNS):
+                        raise ValueError("Unsupported or ambiguous header")
+                    order = [names.index(column) for column in COLUMNS]
+                    continue
+                if len(row) == 1 and not row[0].strip()[:1].isdigit():
+                    continue
+                if order is None or len(row) != len(order):
+                    raise ValueError("Missing header or unexpected columns")
+                rows.append(synthetic_row([row[i].strip() for i in order], len(rows)))
+    except csv.Error:
+        raise ValueError("Malformed CSV") from None
+    if order is None or not rows:
+        raise ValueError("No supported transactions found")
 
-    output_path = os.path.join(os.path.dirname(input_path), new_filename)
+    descriptor, output_path = tempfile.mkstemp(
+        prefix="History_for_Account_TEST",
+        suffix=".csv",
+        dir=os.path.dirname(os.path.abspath(input_path)),
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(COLUMNS)
+            writer.writerows(rows)
+    except BaseException:
+        os.unlink(output_path)
+        raise
+    print(f"Created synthetic fixture: {os.path.basename(output_path)}")
+    return output_path
 
-    # Regex patterns
-    account_pattern = re.compile(r'\b[A-Z0-9]+-\d+-\d\b')
-    dd_pattern = re.compile(r"(DIRECT DEPOSIT ).*")
-
-    # Initialize a random starting balance (e.g., $50,000)
-    running_balance = Decimal(random.uniform(10000, 100000)).quantize(Decimal("0.01"))
-
-    with open(input_path, 'r', encoding='utf-8-sig', newline='') as f_in, \
-         open(output_path, 'w', encoding='utf-8', newline='') as f_out:
-        
-        reader = csv.reader(f_in)
-        writer = csv.writer(f_out)
-
-        for row in reader:
-            # Header
-            if not row or row[0] == "Run Date":
-                writer.writerow(row)
-                continue
-            
-            # Footer
-            if len(row) < 13:
-                continue
-
-            # --- TEXT SCRUBBING ---
-            if row[1]:
-                row[1] = account_pattern.sub("XXX-XXXXXX-X", row[1])
-                row[1] = dd_pattern.sub(r"\1OBFUSCATED_SOURCE", row[1])
-
-            row[3] = "OBFUSCATED DESCRIPTION"
-
-            # --- SANE MATH GENERATION ---
-
-            # 1. Quantity (Column 5)
-            # Only randomize if it exists (some rows like Interest don't have qty)
-            qty = randomize_value(row[5], min_val=1, max_val=100, decimals=3)
-            if qty is not None:
-                row[5] = str(qty)
-
-            # 2. Price (Column 6)
-            price = randomize_value(row[6], min_val=10, max_val=200, decimals=2)
-            if price is not None:
-                row[6] = str(price)
-
-            # 3. Fees/Commission/Interest (Cols 7, 8, 9) - Randomize independently
-            # (Keeping these simple for now)
-            for idx in [7, 8, 9]:
-                val = randomize_value(row[idx], min_val=0, max_val=5, decimals=2)
-                if val is not None:
-                    row[idx] = str(val)
-
-            # 4. Amount (Column 10)
-            # If we have Qty and Price, calculate Amount = Qty * Price
-            # Otherwise, randomize Amount directly (e.g. for simple transfers)
-            if qty is not None and price is not None:
-                # Math: Amount = Qty * Price
-                # Important: In Fidelity, if you BUY, Amount is usually Negative.
-                # If Qty is + and Price is +, Amount should be -.
-                # We need to respect the sign of the *original* Amount to know if it's Inflow or Outflow.
-                
-                original_amount_sign = 1.0
-                try:
-                    if float(row[10].replace(',', '')) < 0:
-                        original_amount_sign = -1.0
-                except:
-                    pass
-                
-                # Force amount to be magnitude of (Qty * Price) * original_sign
-                calc_amount = (abs(qty) * abs(price)) * Decimal(original_amount_sign)
-                calc_amount = calc_amount.quantize(Decimal("0.01"))
-                row[10] = str(calc_amount)
-            else:
-                # No Qty/Price? Just randomize the existing amount
-                amt = randomize_value(row[10], min_val=10, max_val=1000, decimals=2)
-                if amt is not None:
-                    row[10] = str(amt)
-            
-            # 5. Running Cash Balance (Column 11)
-            # Update running balance based on the new Amount
-            try:
-                current_tx_amount = Decimal(row[10])
-                running_balance += current_tx_amount
-                row[11] = str(running_balance)
-            except:
-                row[11] = "0.00"
-
-            writer.writerow(row)
-
-    print(f"Done! Created: {new_filename}")
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python3 tools/obfuscate.py <path_to_csv>")
-        sys.exit(1)
-    
-    obfuscate(sys.argv[1])
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python3 tools/obfuscate.py <path_to_csv>")
+    try:
+        obfuscate(sys.argv[1])
+    except (ValueError, OSError) as error:
+        sys.exit(
+            "Could not generate a synthetic fixture; check the schema and numeric fields."
+        )

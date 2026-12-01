@@ -1,10 +1,12 @@
 """Standalone ADR fee debits are cash movements, not security trades."""
 
 from decimal import Decimal
+from importlib.metadata import version
 from xml.etree import ElementTree
 
 import pytest
 from ofxstatement.ofx import OfxWriter
+from ofxstatement import statement as core_statement
 
 from ofxstatement_fidelity.plugin import FidelityCSVParser
 
@@ -20,6 +22,9 @@ from ofxstatement_fidelity.plugin import FidelityCSVParser
 def test_standalone_adr_fee_preserves_cash_without_security_units(
     csv_file, transaction, account_type, action, amount, closing, ofx_type
 ):
+    # Verify the real production version as well as the patched core.
+    if action == "FEE CHARGED" and version("ofxstatement") == "0.9.3":
+        ofx_type = "DEBIT"
     row = transaction.copy()
     row[1] = f"{action} SYNTHETIC ADR (SYNTH) ({account_type})"
     row[2:5] = ["SYNTH", "Synthetic ADR security", account_type]
@@ -85,3 +90,22 @@ def test_native_parser_reads_adr_fee_as_cash_fee(csv_file, transaction, tmp_path
     # libofx synthesizes currency units for bank entries; they are not shares.
     assert "Investment transaction type: INVBANKTRAN" in fee
     assert "Unique ID of the security being traded:" not in fee
+
+
+@pytest.mark.parametrize(
+    "supported,expected",
+    [(["DEBIT", "CREDIT"], "DEBIT"), (["DEBIT", "CREDIT", "FEE"], "FEE")],
+)
+def test_fee_classification_respects_core_bank_types(
+    csv_file, transaction, monkeypatch, supported, expected
+):
+    monkeypatch.setattr(
+        core_statement, "INVBANKTRAN_TYPES_DETAILED", supported, raising=False
+    )
+    transaction[1] = "FEE CHARGED SYNTHETIC ADR (Margin)"
+    transaction[4] = "Margin"
+    transaction[5:13] = ["", "0", "", "", "", "-7.25", "", ""]
+    line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
+    assert line.trntype == "INVBANKTRAN"
+    assert line.trntype_detailed == expected
+    assert line.amount == Decimal("-7.25")

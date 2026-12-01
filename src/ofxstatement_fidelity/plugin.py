@@ -262,6 +262,19 @@ class FidelityCSVParser(AbstractStatementParser):
                 invest_stmt_line.trntype_detailed = detailed
                 break
 
+        # Production 0.9.3 validates bank entries against a narrower type list.
+        if (
+            invest_stmt_line.trntype == "INVBANKTRAN"
+            and invest_stmt_line.trntype_detailed == "FEE"
+            and "FEE"
+            not in getattr(
+                core_statement,
+                "INVBANKTRAN_TYPES_DETAILED",
+                getattr(core_statement, "STMTTRN_TRNTYPES", ()),
+            )
+        ):
+            invest_stmt_line.trntype_detailed = "DEBIT"
+
         # 2. Extract Data based on Type
         if invest_stmt_line.trntype in ("BUYSTOCK", "SELLSTOCK"):
             invest_stmt_line.security_id = line[2]

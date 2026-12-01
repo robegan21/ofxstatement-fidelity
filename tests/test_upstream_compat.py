@@ -37,6 +37,8 @@ from ofxstatement_fidelity.plugin import FidelityCSVParser
     ],
 )
 def test_upstream_cash_actions(csv_file, transaction, action, detail):
+    if action == "CHECK RECEIVED (Cash)":
+        transaction[10] = "100"  # A normal receipt; negative checks are reversals.
     transaction[1] = action
     transaction[2] = ""
     line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]

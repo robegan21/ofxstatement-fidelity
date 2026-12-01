@@ -76,7 +76,7 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^PARTIAL DISTRIBUTION "), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^FED TAX W/H "), "INVBANKTRAN", "DEBIT"),
         # Additive mappings from upstream PRs 1/3/4 and the zhou13/tmwoodruff forks.
-        (re.compile(r"^CHECK RECEIVED \(Cash\)$"), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^CHECK RECEIVED(?: |$)"), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^TRANSFER OF ASSETS CHECK RECEIVED "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^FOREIGN TAX PAID "), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^WIRE TRANSFER TO(?: |$)"), "INVBANKTRAN", "DEBIT"),
@@ -262,6 +262,15 @@ class FidelityCSVParser(AbstractStatementParser):
                 invest_stmt_line.trntype = trntype
                 invest_stmt_line.trntype_detailed = detailed
                 break
+
+        # A returned/reversed check remains an outgoing cash movement.
+        if (
+            invest_stmt_line.trntype == "INVBANKTRAN"
+            and action.startswith("CHECK RECEIVED")
+            and invest_stmt_line.amount is not None
+            and invest_stmt_line.amount < 0
+        ):
+            invest_stmt_line.trntype_detailed = "DEBIT"
 
         # Production 0.9.3 validates bank entries against a narrower type list.
         if (

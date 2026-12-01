@@ -25,6 +25,12 @@ add a second trade fee. `ADJUST FEE CHARGED` retains its cash-credit mapping.
 `TRNTYPE=INT`) on both core versions. The signed CSV amount is preserved, and
 `Run Date` remains the posting date; an `as of` date stays in the memo.
 
+`CHECK RECEIVED` entries, including `as of` variants, preserve their signed
+amount: positive receipts use `CREDIT`, and negative cash outflows use `DEBIT`.
+The posting date remains `Run Date`. A negative entry is retained as a separate
+transaction; the converter does not infer which earlier deposit to correct or
+why it was reversed.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

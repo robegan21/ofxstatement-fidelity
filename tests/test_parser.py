@@ -1,6 +1,13 @@
 from unittest.mock import patch, mock_open
 from decimal import Decimal
+import pytest
 from ofxstatement_fidelity.plugin import FidelityCSVParser
+
+
+@pytest.mark.parametrize("value", ["NaN", "sNaN", "Infinity", "-Infinity"])
+def test_parse_decimal_rejects_nonfinite_values(value):
+    with pytest.raises(ValueError, match="finite"):
+        FidelityCSVParser("dummy.csv").parse_decimal(value)
 
 
 def test_parse_decimal_us_format():

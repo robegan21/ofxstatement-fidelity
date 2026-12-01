@@ -55,7 +55,10 @@ class FidelityCSVParser(AbstractStatementParser):
 
     def parse_decimal(self, value: str) -> D:
         # Remove thousand separators for US format (1,234.56 -> 1234.56)
-        return D(value.replace(",", "").replace(" ", ""))
+        number = D(value.replace(",", "").replace(" ", ""))
+        if not number.is_finite():
+            raise ValueError("Numeric values must be finite")
+        return number
 
     def parse_value(self, value: Optional[str], field: str) -> Any:
         tp = StatementLine.__annotations__.get(field)

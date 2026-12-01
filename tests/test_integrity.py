@@ -75,3 +75,67 @@ def test_rejects_ambiguous_headers(csv_file, transaction, bad_header):
         FidelityCSVParser(csv_file([transaction], header)).parse()
     assert caught.value.lineno == 1
     assert "header" in caught.value.message.lower()
+
+
+@pytest.mark.parametrize(
+    "defect",
+    ["date", "extra", "truncated", "settlement", "unknown", "amount", "nan", "empty"],
+)
+def test_bad_transactions_fail_with_safe_line_number(csv_file, transaction, defect):
+    bad = transaction.copy()
+    if defect == "date":
+        bad[0] = "INVALID_PRIVATE_DATE"
+    elif defect == "extra":
+        bad.append("PRIVATE_EXTRA")
+    elif defect == "truncated":
+        bad = bad[:-1]
+    elif defect == "settlement":
+        bad[12] = "PRIVATE_SETTLEMENT"
+    elif defect == "unknown":
+        bad[1] = "PRIVATE_UNKNOWN_ACTION"
+    elif defect == "amount":
+        bad[10] = "PRIVATE_INVALID_NUMBER"
+    elif defect == "nan":
+        bad[10] = "NaN"
+    else:
+        bad[10] = ""
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(csv_file([transaction, bad])).parse()
+    assert caught.value.lineno == 3
+    assert "PRIVATE" not in caught.value.message
+
+
+def test_requires_header(csv_file, transaction):
+    with pytest.raises(ParseError):
+        FidelityCSVParser(csv_file([transaction], header=[])).parse()
+
+
+@pytest.mark.parametrize("date", ["01/02/2026", "01-02-2026", "01/02/26", "01-02-26"])
+def test_supported_fidelity_date_formats(csv_file, transaction, date):
+    transaction[0] = date
+    transaction[12] = date
+    line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
+    assert (line.date.year, line.date.month, line.date.day) == (2026, 1, 2)
+
+
+@pytest.mark.parametrize("index", [5, 6, 7, 8, 9, 10, 11])
+def test_rejects_nonfinite_in_every_numeric_column(csv_file, transaction, index):
+    transaction[index] = "Infinity"
+    with pytest.raises(ParseError):
+        FidelityCSVParser(csv_file([transaction])).parse()
+
+
+def test_optional_numeric_placeholders(csv_file, transaction):
+    for index in (7, 8, 9, 11):
+        transaction[index] = "--"
+    statement = FidelityCSVParser(csv_file([transaction])).parse()
+    assert statement.invest_lines[0].amount == Decimal("-100")
+
+
+def test_malformed_csv_has_safe_parse_error(csv_file, transaction):
+    filename = csv_file([transaction])
+    with open(filename, "a") as stream:
+        stream.write('"PRIVATE_UNCLOSED_QUOTE')
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(filename).parse()
+    assert "PRIVATE" not in caught.value.message

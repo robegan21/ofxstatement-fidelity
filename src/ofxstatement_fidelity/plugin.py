@@ -1,6 +1,6 @@
 import csv
 import re
-from decimal import Decimal, Decimal as D
+from decimal import Decimal, Decimal as D, DecimalException
 from datetime import datetime
 from typing import Dict, Optional, Any, TextIO
 from os import path
@@ -69,6 +69,15 @@ class FidelityCSVParser(AbstractStatementParser):
     def parse_datetime(self, value: str) -> datetime:
         return datetime.strptime(value, self.date_format)
 
+    @staticmethod
+    def parse_fidelity_date(value: str) -> datetime:
+        for date_format in ("%m/%d/%Y", "%m-%d-%Y", "%m/%d/%y", "%m-%d-%y"):
+            try:
+                return datetime.strptime(value.strip(), date_format)
+            except ValueError:
+                continue
+        raise ValueError("Invalid Fidelity date")
+
     def parse_decimal(self, value: str) -> D:
         # Remove thousand separators for US format (1,234.56 -> 1234.56)
         number = D(value.replace(",", "").replace(" ", ""))
@@ -108,7 +117,7 @@ class FidelityCSVParser(AbstractStatementParser):
 
         # Robustness: Check if the first column is a valid date.
         try:
-            date = datetime.strptime(line[0][0:10], "%m/%d/%Y")
+            date = self.parse_fidelity_date(line[0])
         except ValueError:
             return None
 
@@ -122,12 +131,7 @@ class FidelityCSVParser(AbstractStatementParser):
 
         # Try to parse settlement date
         if line[12]:
-            try:
-                invest_stmt_line.date_user = datetime.strptime(
-                    line[12][0:10], "%m/%d/%Y"
-                )
-            except ValueError:
-                pass
+            invest_stmt_line.date_user = self.parse_fidelity_date(line[12])
 
         invest_stmt_line.memo = line[1]
 
@@ -159,16 +163,25 @@ class FidelityCSVParser(AbstractStatementParser):
 
         return invest_stmt_line
 
+    def read_rows(self, fin):
+        reader = csv.reader(fin, strict=True)
+        try:
+            for row in reader:
+                self.cur_record = reader.line_num
+                yield row
+        except csv.Error:
+            raise ParseError(reader.line_num, "Malformed CSV record") from None
+
     def parse(self) -> Statement:
         """Main entry point for parsers"""
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
-            reader = csv.reader(self.fin)
             column_order = None
 
-            for csv_line in reader:
-                self.cur_record += 1
-                if not csv_line:
+            for csv_line in self.read_rows(self.fin):
+                if not csv_line or all(
+                    not value.strip("\ufeff \t") for value in csv_line
+                ):
                     continue
                 names = [value.strip().removesuffix(" ($)") for value in csv_line]
                 if "Run Date" in names:
@@ -180,12 +193,37 @@ class FidelityCSVParser(AbstractStatementParser):
                         )
                     column_order = [names.index(column) for column in self.columns]
                     continue
-                if column_order is not None and len(csv_line) == len(column_order):
-                    csv_line = [csv_line[index] for index in column_order]
-                invest_stmt_line = self.parse_record(csv_line)
-                if invest_stmt_line:
-                    # Note: We do NOT validate here because IDs are assigned later
-                    self.statement.invest_lines.append(invest_stmt_line)
+                # Fidelity's disclaimer consists of unstructured single-field lines.
+                if len(csv_line) == 1 and not csv_line[0].strip()[:1].isdigit():
+                    continue
+                if column_order is None:
+                    raise ParseError(self.cur_record, "Missing CSV header")
+                if len(csv_line) != len(column_order):
+                    raise ParseError(
+                        self.cur_record, "Transaction column count differs from header"
+                    )
+                csv_line = [csv_line[index].strip() for index in column_order]
+                for index in (5, 6, 7, 8, 9, 11):
+                    if csv_line[index] == "--":
+                        csv_line[index] = ""
+                try:
+                    for value in csv_line[5:12]:
+                        if value:
+                            self.parse_decimal(value)
+                    invest_stmt_line = self.parse_record(csv_line)
+                    if invest_stmt_line is None or invest_stmt_line.amount is None:
+                        raise ValueError("Missing transaction fields")
+                    # Validate immediately so failures retain their source line number.
+                    invest_stmt_line.id = "pending"
+                    invest_stmt_line.assert_valid()
+                except (ValueError, DecimalException, AssertionError):
+                    raise ParseError(
+                        self.cur_record, "Invalid or unsupported transaction fields"
+                    ) from None
+                self.statement.invest_lines.append(invest_stmt_line)
+
+            if column_order is None:
+                raise ParseError(self.cur_record, "Missing CSV header")
 
             # derive account id from file name
             match = re.search(

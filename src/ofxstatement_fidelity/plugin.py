@@ -2,6 +2,7 @@ import csv
 import re
 import hashlib
 import json
+import logging
 from decimal import Decimal, Decimal as D, DecimalException
 from datetime import datetime
 from typing import Dict, Optional, Any, TextIO
@@ -13,6 +14,10 @@ from ofxstatement.exceptions import ParseError
 from ofxstatement.parser import AbstractStatementParser
 from ofxstatement.statement import Statement, InvestStatementLine, StatementLine
 
+from ofxstatement_fidelity.balance import BalanceReport, CashRecord, reconcile_cash
+
+LOG = logging.getLogger(__name__)
+
 
 class FidelityPlugin(Plugin):
     """Fidelity CSV plugin for ofxstatement"""
@@ -23,6 +28,8 @@ class FidelityPlugin(Plugin):
             self.settings.get("id_strategy", "stable"),
             account=self.settings.get("account"),
             currency=self.settings.get("currency", "USD"),
+            balance_check=self.settings.get("balance_check", "warn"),
+            balance_tolerance=self.settings.get("balance_tolerance", "0.01"),
         )
 
 
@@ -111,10 +118,25 @@ class FidelityCSVParser(AbstractStatementParser):
         *,
         account: Optional[str] = None,
         currency: str = "USD",
+        balance_check: str = "warn",
+        balance_tolerance: str = "0.01",
     ) -> None:
         super().__init__()
         if id_strategy not in ("stable", "legacy"):
             raise ValueError("id_strategy must be stable or legacy")
+        if balance_check not in ("warn", "strict", "off"):
+            raise ValueError("balance_check must be warn, strict or off")
+        try:
+            tolerance = D(balance_tolerance)
+        except DecimalException:
+            raise ValueError(
+                "balance_tolerance must be finite and nonnegative"
+            ) from None
+        if not tolerance.is_finite() or tolerance < 0:
+            raise ValueError("balance_tolerance must be finite and nonnegative")
+        self.balance_check = balance_check
+        self.balance_tolerance = tolerance
+        self.balance_report: Optional[BalanceReport] = None
         self.filename = filename
         self.id_strategy = id_strategy
         self.account = account
@@ -367,6 +389,41 @@ class FidelityCSVParser(AbstractStatementParser):
             self.parse_fidelity_date(row[12] or row[0]).isoformat(),
         ]
 
+    @staticmethod
+    def cash_change(line):
+        if line.trntype == "TRANSFER" or line.amount is None:
+            return None
+        # The standard writer emits TOTAL and ACCRDINT with two decimal places.
+        # Round those fields separately before reconstructing their cash flow.
+        amount = D(format(line.amount, ".2f"))
+        accrued = D(format(getattr(line, "accrued_interest", None) or D(0), ".2f"))
+        if line.trntype == "BUYDEBT":
+            return amount - accrued
+        if line.trntype == "SELLDEBT":
+            return amount + accrued
+        return amount
+
+    def check_cash_balances(self, records):
+        if self.balance_check == "off":
+            return
+        self.balance_report = report = reconcile_cash(records, self.balance_tolerance)
+        LOG.info(
+            "Cash balance checks: %d verified intervals, %d mismatches, %d unverified intervals; %d within rounding tolerance. Unverified reasons: %s",
+            report.checked,
+            len(report.mismatches),
+            len(report.unverified),
+            report.rounding,
+            ", ".join(sorted({issue.reason for issue in report.unverified})) or "none",
+        )
+        for issue in report.mismatches:
+            message = f"Cash balance mismatch between CSV lines {issue.start_line} and {issue.end_line}"
+            if self.balance_check == "strict":
+                raise ParseError(issue.end_line, message)
+            LOG.warning(
+                "%s; exceeds configured tolerance (filtered activity or settlement timing may explain it)",
+                message,
+            )
+
     def parse(self) -> Statement:
         """Main entry point for parsers"""
         self.statement = Statement()
@@ -375,6 +432,8 @@ class FidelityCSVParser(AbstractStatementParser):
         self.statement.account_id = self.account
         self.id_generator = IdGenerator()
         self.cur_record = 0
+        self.balance_report = None
+        cash_records = []
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
             column_order = None
@@ -437,9 +496,21 @@ class FidelityCSVParser(AbstractStatementParser):
                     if csv_line[index] == "--":
                         csv_line[index] = ""
                 try:
-                    for value in csv_line[5:12]:
+                    for value in csv_line[5:11]:
                         if value:
                             self.parse_decimal(value)
+                    balance_text = csv_line[11].casefold()
+                    pending_balance = balance_text in (
+                        "processing",
+                        "pending",
+                        "unsettled",
+                    )
+                    reported_balance = (
+                        None
+                        if pending_balance
+                        or balance_text in ("", "--", "n/a", "unavailable")
+                        else self.parse_decimal(csv_line[11])
+                    )
                     invest_stmt_line = self.parse_record(csv_line)
                     if invest_stmt_line is None or (
                         invest_stmt_line.amount is None
@@ -455,9 +526,25 @@ class FidelityCSVParser(AbstractStatementParser):
                     ) from None
                 self.statement.invest_lines.append(invest_stmt_line)
                 identities[invest_stmt_line] = csv_line
+                cash_records.append(
+                    CashRecord(
+                        self.cur_record,
+                        invest_stmt_line.date,
+                        reported_balance,
+                        self.cash_change(invest_stmt_line),
+                        "margin" in csv_line[4].casefold(),
+                        pending_balance,
+                        (
+                            self.parse_fidelity_date(csv_line[12])
+                            if csv_line[12]
+                            else None
+                        ),
+                    )
+                )
 
             if column_order is None:
                 raise ParseError(self.cur_record, "Missing CSV header")
+            self.check_cash_balances(cash_records)
 
             # derive account id from file name
             match = re.search(

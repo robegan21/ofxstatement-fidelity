@@ -6,6 +6,7 @@ A plugin for [ofxstatement](https://github.com/kedder/ofxstatement) that process
 
 - **Robust Parsing:** Handles standard Fidelity CSV exports, including US-style number formatting (e.g., `"1,234.56"`), Excel BOMs, and various date formats.
 - **Stable IDs:** Uses a versioned SHA-256 fingerprint of the account, currency, and normalized transaction content. IDs survive row reordering, overlapping exports, and numeric formatting changes. Running cash balances are excluded.
+- **Cash sanity checks:** Compares reported running balances with converted cash flows, allowing configurable rounding tolerance and reporting ambiguous intervals separately.
 - **Smart Mapping:** Supports a wide range of transaction types:
   - **Buys/Sells:** Stocks, ETFs, Mutual Funds, and recognized Treasury bills/notes with the updated patched core.
   - **Income:** Dividends (Cash or Reinvested), Interest.
@@ -59,6 +60,8 @@ plugin = fidelity
 currency = USD
 account = fidelity
 id_strategy = stable
+balance_check = warn
+balance_tolerance = 0.01
 
 ```
 
@@ -67,6 +70,18 @@ id_strategy = stable
 Stable IDs replace the old `YYYYMMDD-N` IDs. Reimporting dates previously imported with the old IDs can create duplicates in your accounting software. Back up your ledger and use a clean date boundary when switching. To retain the previous IDs for an existing ledger, set `id_strategy = legacy` in its configuration section; legacy IDs remain dependent on the contents and order of each export.
 
 Without bank-issued transaction identifiers, truly identical same-day transactions cannot be distinguished across partial exports. The converter preserves their multiplicity using occurrence suffixes, but importing a subset of otherwise identical transactions can still be ambiguous. Changes to transaction content or settlement dates also change the fingerprint.
+
+### Cash balance sanity checks
+
+`balance_check = warn` is the default: reliable differences larger than `balance_tolerance` produce a warning and conversion continues. Use `balance_check = strict` to stop conversion on those mismatches, or `balance_check = off` to disable reconciliation. This plugin setting is independent of the core's `convert --strict` option. The tolerance is an absolute amount in the configured currency, defaulting to `0.01`; zero requires an exact match. Only finite, nonnegative tolerances are accepted. Ordinary numeric-field validation remains active in every mode.
+
+For each verifiable interval, the check compares the change in reported `Cash Balance` against the intervening converted cash flows. It uses Decimal arithmetic and the writer's two-decimal cash precision. Treasury purchases use `TOTAL - ACCRDINT`, sales/redemptions use `TOTAL + ACCRDINT`, and ordinary transactions use their net amount without subtracting fees twice. Signed negative balances and transitions into or out of a debit are preserved. The check is diagnostic: exported transactions, amounts, balances, and IDs stay unchanged.
+
+The first reported balance is an anchor; without an opening balance, its transaction cannot be corroborated. Blank/`--`/`n/a`/`unavailable` balance cells can be bridged when all intervening cash flows are known. `Processing`, `Pending`, and `Unsettled` balance markers break the check until another numeric anchor is available; their transaction rows are retained. Security-transfer values are not assumed to be cash movements.
+
+Both oldest-first and newest-first date order are recognized. Fidelity's newest-first convention is used for same-day ties. Mismatches involving uncertain same-day order, reversed settlement order, or margin funding are reported as **unverified**, rather than reliable cash mismatches. Unordered dates are also unverified. A matching signed margin balance can be checked normally, but a separate margin debit/credit cannot be reconstructed from core cash alone ([Fidelity balance definitions](https://www.fidelity.com/products/stocksbonds/content/margin-details.shtml)). Missing or filtered activity can also explain warnings.
+
+The log summary distinguishes verified intervals, tolerated rounding differences, mismatches, and unverified intervals with reasons. Strict mode rejects reliable mismatches; it does not promise complete coverage of unverified activity. Discrepancies identify CSV line numbers without printing transaction descriptions, amounts, or balances. Parser callers can inspect the same nonfinancial diagnostics through `parser.balance_report` (`None` when disabled). Reported cash is not inferred to be spendable cash or exported as a new OFX balance.
 
 ## Usage
 

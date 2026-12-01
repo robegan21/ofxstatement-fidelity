@@ -52,13 +52,15 @@ def treasury_row(transaction, kind="NOTE", action="YOU BOUGHT"):
 )
 def test_full_treasury_fixture_or_clear_legacy_error(category, count, expected):
     filename = HERE / f"History_for_Account_SYNTHETIC_{category}.csv"
-    parser = FidelityCSVParser(str(filename))
+    parser = FidelityCSVParser(str(filename), balance_check="strict")
     if not all(hasattr(InvestStatementLine, name) for name in CORE_DETAILS):
         with pytest.raises(ParseError) as caught:
             parser.parse()
         assert "updated patched ofxstatement" in caught.value.message
         return
     statement = parser.parse()
+    assert parser.balance_report.checked == count - 1
+    assert parser.balance_report.mismatches == []
     assert len(statement.invest_lines) == count
     assert Counter(line.trntype for line in statement.invest_lines) == expected
     assert all(

@@ -50,6 +50,31 @@ Review versions, release hashes, and advisory results when updating `requirement
 
 CI builds a wheel and tests its installer metadata on Python 3.10–3.14. To include these distribution tests locally, build a wheel and set `FIDELITY_DIST` to its output directory when running pytest. The tests use pip's offline wheel selection to verify rejection of Python 3.9 and acceptance of Python 3.10 without installing anything.
 
+### Native importer checks
+
+The patched-core CI job also checks all seven reviewed synthetic CSV fixtures
+with libofx's `ofxdump`, the parser library used by GnuCash. These integration
+tests require the core writer fixes through commit `1ed29a2`: correct element
+order, security transactions before cash movements, and omission of incomplete
+investment balances. They check parser errors, transaction counts, unchanged
+IDs, and resolved security metadata. Production 0.9.3 retains its existing
+writer behavior; it does not contain these core fixes.
+
+To run the native checks locally with the patched core and libofx installed:
+
+```bash
+FIDELITY_OFXDUMP=ofxdump python -m pytest tests/test_libofx.py
+```
+
+These checks do not exercise GnuCash's account selection or duplicate matcher.
+If GnuCash displays fewer entries than expected, use the conversion log's
+`invest-lines` count; the balance check's verified intervals count is different.
+After updating the core, regenerate the OFX from the original CSV. Test it in
+a temporary, unsaved GnuCash book to distinguish format problems from existing
+account mappings and duplicate history. Record the GnuCash version and the
+number of displayed entries. Keep transaction IDs unchanged while diagnosing
+imports into an existing book.
+
 ## Configuration
 
 After installation, configure `ofxstatement` to use this plugin. Add the following section to your configuration file (usually located at `~/.config/ofxstatement/config.ini`):

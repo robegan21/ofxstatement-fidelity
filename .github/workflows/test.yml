@@ -51,7 +51,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: robegan21/ofxstatement
-        ref: ba91ed4c19e5a4eac044ad66a464a1df7a4b6d97
+        ref: 1ed29a274b793cb4d84e347e2dd2b6aafef21859
         path: core
         persist-credentials: false
 
@@ -73,3 +73,16 @@ jobs:
       env:
         FIDELITY_DIST: dist
       run: python -m pytest
+
+    - name: Install native libofx parser
+      if: matrix.python-version == '3.11'
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y ofx
+
+    - name: Verify synthetic OFX with GnuCash's parser library
+      if: matrix.python-version == '3.11'
+      working-directory: fidelity
+      env:
+        FIDELITY_OFXDUMP: ofxdump
+      run: python -m pytest tests/test_libofx.py

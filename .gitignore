@@ -4,6 +4,16 @@ __pycache__/
 *.so
 *.log
 
+# Financial exports are private. Only explicitly reviewed fixtures are tracked.
+*.csv
+*.ofx
+*.qfx
+!tests/History_for_Account_2TB000009.csv
+!tests/History_for_Account_TEST2139.csv
+!tests/History_for_Account_TEST2944.csv
+!tests/History_for_Account_TEST2986.csv
+!tests/History_for_Account_TEST9891.csv
+
 # --- Distribution / Packaging ---
 build/
 dist/

@@ -70,6 +70,7 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^TRANSFERRED TO "), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^DIRECT DEPOSIT "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^INTEREST EARNED "), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^MARGIN INTEREST(?: |$)"), "INVBANKTRAN", "INT"),
         (re.compile(r"^CONTRIBUTION "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIC CONTR "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIAL DISTRIBUTION "), "INVBANKTRAN", "DEBIT"),

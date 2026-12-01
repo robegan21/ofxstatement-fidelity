@@ -21,6 +21,10 @@ supporting core, or `DEBIT` with production 0.9.3's narrower validation). The
 CSV amount is preserved once; the row does not buy or sell security units or
 add a second trade fee. `ADJUST FEE CHARGED` retains its cash-credit mapping.
 
+`MARGIN INTEREST` entries are cash-interest transactions (`INVBANKTRAN` with
+`TRNTYPE=INT`) on both core versions. The signed CSV amount is preserved, and
+`Run Date` remains the posting date; an `as of` date stays in the memo.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

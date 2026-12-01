@@ -2,6 +2,7 @@
 
 import csv
 import os
+import re
 import secrets
 import sys
 import tempfile
@@ -92,6 +93,12 @@ def randomize_value(val_str, min_val=1, max_val=1000, decimals=2):
 
 
 def synthetic_row(row, index):
+    if re.search(
+        r"\bUNITED STATES TREAS(?:URY)?\s+BILLS?\b",
+        " ".join((row[1], row[3])),
+        re.IGNORECASE,
+    ):
+        raise ValueError("Treasury bills require a manually verified synthetic example")
     action = next(
         (
             prefix

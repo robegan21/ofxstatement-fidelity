@@ -112,3 +112,13 @@ def test_scrubber_preserves_cash_action_category(csv_file, transaction, action):
         after.trntype,
         after.trntype_detailed,
     )
+
+
+def test_scrubber_does_not_disguise_unsupported_treasury_as_stock(
+    csv_file, transaction
+):
+    transaction[1] = "YOU BOUGHT UNITED STATES TREAS BILLS PRIVATE_REFERENCE"
+    filename = csv_file([transaction])
+    with pytest.raises(ValueError, match="Treasury bills"):
+        obfuscator.obfuscate(filename)
+    assert list(Path(filename).parent.glob("*.csv")) == [Path(filename)]

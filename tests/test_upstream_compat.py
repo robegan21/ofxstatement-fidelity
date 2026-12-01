@@ -91,3 +91,17 @@ def test_core_redemption_is_a_security_sale(csv_file, transaction):
     transaction[1] = "REDEMPTION FROM CORE ACCOUNT SYNTHETIC"
     line = FidelityCSVParser(csv_file([transaction])).parse().invest_lines[0]
     assert (line.trntype, line.trntype_detailed) == ("SELLSTOCK", "SELL")
+
+
+@pytest.mark.parametrize("action", ["YOU BOUGHT", "YOU SOLD", "REDEMPTION PAYOUT"])
+@pytest.mark.parametrize("field", [1, 3])
+def test_treasury_bills_require_confirmed_format(csv_file, transaction, action, field):
+    transaction[1] = action + " SYNTHETIC"
+    transaction[field] = (
+        action + " " if field == 1 else ""
+    ) + "UNITED STATES TREAS BILLS PRIVATE_REFERENCE"
+    with pytest.raises(ParseError) as caught:
+        FidelityCSVParser(csv_file([transaction])).parse()
+    assert "Treasury bills" in caught.value.message
+    assert caught.value.lineno == 2
+    assert "PRIVATE" not in caught.value.message

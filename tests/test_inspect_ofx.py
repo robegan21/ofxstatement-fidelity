@@ -98,3 +98,103 @@ def test_unreadable_input_has_generic_error_without_path(tmp_path):
     assert result.stdout == ""
     assert "Cannot inspect" in result.stderr
     assert "PRIVATE" not in result.stderr
+
+
+def test_native_parser_summary_counts_fields_without_echoing_financial_text(tmp_path):
+    import runpy
+
+    namespace = runpy.run_path(str(TOOL))
+    summarize_native = namespace.get("summarize_libofx")
+    assert callable(summarize_native), "Native parser diagnostics are not implemented"
+    stdout = (
+        "ofx_proc_transaction():\n"
+        "    Account ID : PRIVATE_ACCOUNT\n"
+        "    Total money amount: -98765.43\n"
+        "    Financial institution's ID for this transaction: PRIVATE_ID\n"
+        "    Investment transaction type: BUYSTOCK (Buy stock)\n"
+        "    Unique ID of the security being traded: PRIVATE_TICKER\n"
+        "    Extra transaction information (memo): PRIVATE_MEMO\n"
+        "ofx_proc_security():\n    Name of the security: PRIVATE_SECURITY\n"
+        "ofx_proc_transaction():\n"
+        "    Account ID : PRIVATE_ACCOUNT\n"
+        "    Financial institution's ID for this transaction: PRIVATE_ID\n"
+        "    Investment transaction type: INCOME (Investment income)\n"
+        "    Unique ID of the security being traded: PRIVATE_CUSIP\n"
+        "ofx_proc_transaction():\n"
+        "    Total money amount: 123.45\n"
+        "    Investment transaction type: INVBANKTRAN (Cash transfer)\n"
+    )
+    stderr = "LibOFX ERROR: PRIVATE_ERROR\nLibOFX WARNING: PRIVATE_WARNING\n"
+    summary = summarize_native(stdout, stderr, 1)
+    assert summary == {
+        "exit_code": 1,
+        "transactions": 3,
+        "transaction_types": {"BUYSTOCK": 1, "INCOME": 1, "INVBANKTRAN": 1},
+        "missing_amounts": 1,
+        "missing_account_ids": 1,
+        "missing_fitids": 1,
+        "duplicate_fitids": 1,
+        "unresolved_security_references": 1,
+        "parser_errors": 1,
+        "parser_warnings": 1,
+    }
+    text = json.dumps(summary)
+    assert "PRIVATE" not in text
+    assert "98765" not in text
+    assert "123.45" not in text
+
+
+def test_native_cli_never_echoes_subprocess_output_or_errors(
+    tmp_path, monkeypatch, capsys
+):
+    import runpy
+
+    namespace = runpy.run_path(str(TOOL))
+    filename = tmp_path / "PRIVATE_FILE.ofx"
+    filename.write_text("<OFX></OFX>", encoding="utf-8")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        return subprocess.CompletedProcess(
+            args,
+            1,
+            "ofx_proc_transaction():\n    Total money amount: 98765.43\n",
+            "LibOFX ERROR: PRIVATE_ERROR at PRIVATE_PATH\n",
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", [str(TOOL), str(filename), "--ofxdump", "ofxdump"])
+    assert namespace["main"]() == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    summary = json.loads(captured.out)
+    assert summary["libofx"]["transactions"] == 1
+    assert summary["libofx"]["parser_errors"] == 1
+    assert "PRIVATE" not in captured.out
+    assert "98765" not in captured.out
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert args == ["ofxdump", str(filename)]
+    assert kwargs.get("capture_output") is True
+    assert kwargs.get("timeout") == 30
+    assert not kwargs.get("shell", False)
+
+
+def test_native_subprocess_failure_is_generic(tmp_path, monkeypatch, capsys):
+    import runpy
+
+    namespace = runpy.run_path(str(TOOL))
+    filename = tmp_path / "PRIVATE_FILE.ofx"
+    filename.write_text("<OFX></OFX>", encoding="utf-8")
+
+    def run(args, **kwargs):
+        raise FileNotFoundError("PRIVATE_PATH")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", [str(TOOL), str(filename), "--ofxdump", "ofxdump"])
+    assert namespace["main"]() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Cannot run" in captured.err
+    assert "PRIVATE" not in captured.err

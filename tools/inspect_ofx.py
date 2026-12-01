@@ -5,6 +5,8 @@ SGML. It reads a local file and never prints paths, IDs, dates, or amounts.
 """
 
 import json
+import re
+import subprocess
 import sys
 from datetime import datetime
 from collections import Counter
@@ -99,9 +101,56 @@ def summarize(text):
     return summary
 
 
+def summarize_libofx(stdout, stderr, exit_code):
+    """Reduce native output to fixed labels and counts; never echo its text."""
+    transactions = stdout.split("ofx_proc_transaction():")[1:]
+    summary = {
+        "exit_code": exit_code,
+        "transactions": len(transactions),
+        "transaction_types": Counter(),
+        "missing_amounts": 0,
+        "missing_account_ids": 0,
+        "missing_fitids": 0,
+        "duplicate_fitids": 0,
+        "unresolved_security_references": 0,
+        "parser_errors": stderr.count("LibOFX ERROR"),
+        "parser_warnings": stderr.count("LibOFX WARNING"),
+    }
+    ids = set()
+    for transaction in transactions:
+        kind = re.search(r"Investment transaction type: ([A-Z]+)\b", transaction)
+        label = (
+            kind.group(1) if kind and kind.group(1) in TRANSACTION_TAGS else "UNKNOWN"
+        )
+        summary["transaction_types"][label] += 1
+        summary["missing_amounts"] += "Total money amount:" not in transaction
+        summary["missing_account_ids"] += not bool(
+            re.search(r"(?m)^\s+Account ID\s*:", transaction)
+        )
+        fitid = re.search(
+            r"Financial institution's ID for this transaction: ([^\r\n]+)",
+            transaction,
+        )
+        value = fitid.group(1).strip() if fitid else ""
+        summary["missing_fitids"] += not value
+        summary["duplicate_fitids"] += bool(value and value in ids)
+        if value:
+            ids.add(value)
+        if "Unique ID of the security being traded:" in transaction:
+            summary["unresolved_security_references"] += not (
+                "ofx_proc_security():" in transaction
+                and "Name of the security:" in transaction
+            )
+    return summary
+
+
 def main():
-    if len(sys.argv) != 2:
-        print("Usage: python tools/inspect_ofx.py PATH", file=sys.stderr)
+    native = len(sys.argv) == 4 and sys.argv[2] == "--ofxdump"
+    if len(sys.argv) != 2 and not native:
+        print(
+            "Usage: python tools/inspect_ofx.py PATH [--ofxdump EXECUTABLE]",
+            file=sys.stderr,
+        )
         return 2
     try:
         result = summarize(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
@@ -111,6 +160,25 @@ def main():
             file=sys.stderr,
         )
         return 1
+    if native:
+        try:
+            parsed = subprocess.run(
+                [sys.argv[3], sys.argv[1]],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            print(
+                "Cannot run native parser: check the executable and retry.",
+                file=sys.stderr,
+            )
+            return 1
+        result["libofx"] = summarize_libofx(
+            parsed.stdout, parsed.stderr, parsed.returncode
+        )
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 

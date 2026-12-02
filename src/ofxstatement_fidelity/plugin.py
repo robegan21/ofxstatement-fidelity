@@ -58,6 +58,18 @@ class FidelityCSVParser(AbstractStatementParser):
         "Settlement Date",
     )
 
+    netbenefits_columns = (
+        "Date",
+        "Investment",
+        "Transaction Type",
+        "Shares/Unit",
+        "Amount",
+    )
+
+    @classmethod
+    def is_netbenefits_header(cls, names):
+        return len(set(names) & set(cls.netbenefits_columns)) >= 3
+
     optional_columns = frozenset(("Commission", "Accrued Interest", "Cash Balance"))
     disclaimer_start = (
         "The data and information in this spreadsheet is provided to you solely"
@@ -683,6 +695,33 @@ class FidelityCSVParser(AbstractStatementParser):
                 ):
                     continue
                 names = [value.strip().removesuffix(" ($)") for value in csv_line]
+                if self.is_netbenefits_header(names):
+                    if column_order is not None:
+                        raise ParseError(
+                            self.cur_record, "Cannot mix Fidelity CSV schemas"
+                        )
+                    from ofxstatement_fidelity.netbenefits import NetBenefitsCSVParser
+
+                    parser = NetBenefitsCSVParser(
+                        self.filename,
+                        self.id_strategy,
+                        account=self.account,
+                        currency=self.currency,
+                        balance_check=self.balance_check,
+                        balance_tolerance=str(self.balance_tolerance),
+                    )
+                    self.statement = parser.parse()
+                    self.balance_report = parser.balance_report
+                    self.cur_record = parser.cur_record
+                    self.id_generator = parser.id_generator
+                    return self.statement
+                if column_order is None and csv_line[0].strip().casefold() in {
+                    "plan name",
+                    "plan name:",
+                    "date range",
+                    "date range:",
+                }:
+                    continue
                 if "Run Date" in names:
                     if (
                         len(names) != len(set(names))

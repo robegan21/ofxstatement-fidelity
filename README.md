@@ -125,6 +125,76 @@ CSV, incorrect multi-field record widths, and date-like single-field lines
 remain errors, and later transaction rows are processed. A new header or data
 record resets the footer context.
 
+### NetBenefits employer retirement plans
+
+The plugin also detects this five-column format (column order may vary):
+
+```csv
+Date,Investment,Transaction Type,Shares/Unit,Amount ($)
+```
+
+A [fully synthetic NetBenefits example](tests/fixtures/netbenefits/History_for_Account_SYNTHETIC_NETBENEFITS.csv)
+covers all four confirmed types, including both exchange legs and eight-decimal
+units. Every fund name, date, quantity, amount, and account identifier is
+invented; only the header, action labels, and confirmed sign/zero conventions
+come from the format discussed here.
+
+This requires **both updated forks**, with the core through `7dbbfd4`. Earlier
+cores, including production 0.9.3, receive an explicit compatibility error.
+Existing brokerage and crypto schemas retain their existing behavior.
+
+Use a stable account identifier for the plan. The usual
+`History_for_Account_<identifier>.csv` filename works; otherwise configure a
+separate section with a stable label (an account number is not necessary):
+
+```ini
+[employer403b]
+plugin = fidelity
+account = employer403b
+```
+
+Then run `ofxstatement convert -t employer403b transactions.csv plan.ofx`.
+Process one plan per file; mixed schemas and additional NetBenefits sections
+are rejected. Known `Plan name:` and `Date Range` preambles are accepted without
+using an employer name or date range as the account identity.
+
+The confirmed mappings use shares and amounts with matching signs:
+
+| Transaction Type | Result |
+| --- | --- |
+| Contributions, positive shares and amount | Fund purchase plus an equal contribution cash credit; net cash zero. |
+| ADMINISTRATIVE FEES, negative shares and amount | Fund-unit redemption plus a separate cash fee debit; net cash zero. |
+| Exchanges, positive or negative shares and amount | Fund purchase or sale in the supplied direction. No missing balancing leg is invented. |
+| Realized Gain/Loss, zero shares | Zero-value `FIDELITY_REVIEW NETBENEFITS_GAIN_LOSS` reminder; source amount retained as reference only. |
+
+Contributions generate a `FIDELITY_REVIEW CONTRIBUTION_SOURCE` memo and warning:
+select the actual funding account when importing into GnuCash. The CSV does not
+identify employee versus employer amounts, so that split is not invented.
+For zero-unit gain/loss reminders, review the plan statement and make any needed
+adjustment manually; no cash income, units, or price update is inferred.
+Exchange legs are checked by date. Legs that do not offset within the configured
+tolerance receive `FIDELITY_REVIEW NETBENEFITS_EXCHANGE` memos and a warning;
+verify export completeness and any residual cash.
+
+Plan fund names are retained for GnuCash selection. Stable account-scoped
+`OTHER` identifiers are generated from those names; public tickers and asset
+classes are not guessed. Match them to the appropriate existing fund commodities
+and accounts during import. Generated OFX preserves fractional units up to
+18 decimal places. GnuCash rounds units to the selected commodity's Smallest
+Fraction, so set that fraction to support the CSV's precision when matching or
+creating funds (for example, 1/100000000 for eight decimal places).
+The effective unit price is derived from amount/units and uses the core's
+existing price formatting; dollar totals retain source cent precision.
+Unsupported precision and unconfirmed sign/unit combinations stop conversion.
+
+Transaction IDs derive from the normalized source record and each generated
+leg's role, so they survive reordering, overlapping exports, and equivalent
+numeric formatting. Renaming a fund or changing the configured account changes
+its identity. Contribution and fee rows each generate **two OFX entries**;
+exchange and gain/loss rows generate one. The conversion log reports both source
+and output counts. No cash-balance verification is claimed because this format
+contains no running cash balance.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.
@@ -162,11 +232,11 @@ CI builds a wheel and tests its installer metadata on Python 3.10–3.14. To inc
 
 ### Native importer checks
 
-The patched-core CI job also checks all seven reviewed synthetic CSV fixtures
+The patched-core CI job also checks all eight reviewed synthetic CSV fixtures
 with libofx's `ofxdump`, the parser library used by GnuCash. These integration
-tests require the core writer fixes through commit `1ed29a2`: correct element
-order, security transactions before cash movements, and omission of incomplete
-investment balances. They check parser errors, transaction counts, unchanged
+tests require the patched core through `7dbbfd4`: correct element order,
+security transactions before cash movements, omission of incomplete investment
+balances, named OTHER investments, and optional fractional-unit precision. They check parser errors, transaction counts, unchanged
 IDs, and resolved security metadata. Production 0.9.3 retains its existing
 writer behavior; it does not contain these core fixes.
 

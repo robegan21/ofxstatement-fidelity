@@ -51,7 +51,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: robegan21/ofxstatement
-        ref: 8a910437ce3f9f6ba08a059575fef8b75fbec8de
+        ref: 7dbbfd4c8a0990445d92c27b9b54ae9b7de929a8
         path: core
         persist-credentials: false
 
@@ -85,4 +85,4 @@ jobs:
       working-directory: fidelity
       env:
         FIDELITY_OFXDUMP: ofxdump
-      run: python -m pytest tests/test_libofx.py tests/test_fees.py tests/test_interest.py tests/test_checks.py tests/test_mergers.py tests/test_security_ids.py tests/test_security_interest.py tests/test_retirement_cash.py tests/test_optional_headers.py tests/test_crypto_deposits.py
+      run: python -m pytest tests/test_libofx.py tests/test_fees.py tests/test_interest.py tests/test_checks.py tests/test_mergers.py tests/test_security_ids.py tests/test_security_interest.py tests/test_retirement_cash.py tests/test_optional_headers.py tests/test_crypto_deposits.py tests/test_netbenefits.py

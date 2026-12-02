@@ -15,8 +15,10 @@ from ofxstatement.ofx import OfxWriter
 from ofxstatement_fidelity.plugin import FidelityCSVParser
 
 HERE = Path(__file__).parent
-SOURCES = sorted(HERE.glob("*.csv")) + sorted(
-    (HERE / "fixtures" / "treasury").glob("*.csv")
+SOURCES = (
+    sorted(HERE.glob("*.csv"))
+    + sorted((HERE / "fixtures" / "treasury").glob("*.csv"))
+    + sorted((HERE / "fixtures" / "netbenefits").glob("*.csv"))
 )
 
 

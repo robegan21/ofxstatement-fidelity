@@ -58,6 +58,9 @@ class FidelityCSVParser(AbstractStatementParser):
         "Settlement Date",
     )
 
+    merger_action = re.compile(r"^MERGER MER (?:FROM|PAYOUT)(?: |$)")
+    merger_review_marker = "FIDELITY_REVIEW MERGER"
+
     # Pre-compile regex patterns for performance
     mappings = [
         (re.compile(r"^REINVESTMENT "), "BUYSTOCK", "BUY"),
@@ -264,7 +267,8 @@ class FidelityCSVParser(AbstractStatementParser):
         if line_length != 13:
             return None
 
-        treasury_type = self.treasury_type(line)
+        merger = self.merger_action.match(line[1]) is not None
+        treasury_type = None if merger else self.treasury_type(line)
         if treasury_type and not all(
             hasattr(InvestStatementLine, name)
             for name in (
@@ -301,6 +305,9 @@ class FidelityCSVParser(AbstractStatementParser):
             )
         if line[10]:
             invest_stmt_line.amount = self.parse_decimal(line[10])
+
+        if merger:
+            return self.parse_merger_review(line, invest_stmt_line)
 
         if treasury_type:
             return self.parse_treasury(line, invest_stmt_line, treasury_type)
@@ -361,6 +368,40 @@ class FidelityCSVParser(AbstractStatementParser):
                 invest_stmt_line.trntype_detailed = "CREDIT"
 
         return invest_stmt_line
+
+    def parse_merger_review(self, row, line):
+        # Amounts on these exchange rows need not be cash or carrying basis.
+        # Emit an explicit reminder, leaving the actual exchange to the user.
+        line.trntype, line.trntype_detailed = "INVBANKTRAN", "OTHER"
+        line.amount = D(0)
+        line.fees = None
+        line.memo = (
+            f"{self.merger_review_marker}: Enter exchange manually; verify "
+            "basis/lots; cash/shares unchanged. "
+            f"Quantity={row[6] or '(blank)'}; "
+            f"CSV Amount={row[10] or '(blank)'} (reference only); "
+            f"Symbol={row[2] or '(blank)'}; {row[1]}; Description={row[3]}; "
+            f"Commission={row[7] or '(blank)'}; Fees={row[8] or '(blank)'}"
+        )
+        # Older cores reject zero bank amounts. Never replace zero with a
+        # fictitious cash amount or bypass their validation to force an import.
+        line.id = "pending"
+        try:
+            line.assert_valid()
+        except AssertionError:
+            raise ParseError(
+                self.cur_record,
+                "Merger review notes require the updated patched ofxstatement "
+                "core with zero-value bank entry support",
+            ) from None
+        LOG.warning(
+            "CSV line %d: %s: zero-value reminder only; enter the exchange "
+            "manually in GnuCash and verify basis/lots; source Amount is not "
+            "booked as cash",
+            self.cur_record,
+            self.merger_review_marker,
+        )
+        return line
 
     @staticmethod
     def treasury_type(row):
@@ -465,7 +506,11 @@ class FidelityCSVParser(AbstractStatementParser):
 
     @staticmethod
     def cash_change(line):
-        if line.trntype == "TRANSFER" or line.amount is None:
+        if (
+            line.trntype == "TRANSFER"
+            or line.amount is None
+            or (line.memo or "").startswith(FidelityCSVParser.merger_review_marker)
+        ):
             return None
         # The standard writer emits TOTAL and ACCRDINT with two decimal places.
         # Round those fields separately before reconstructing their cash flow.

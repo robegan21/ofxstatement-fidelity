@@ -234,24 +234,48 @@ does not invent a split ratio or silently omit them. GnuCash documents its
 
 ### Merger exchanges
 
-`MERGER MER FROM` and `MERGER MER PAYOUT` remain unsupported while automatic
-handling is investigated. A nonzero CSV Amount alone does not identify whether
-it is cash, an exchange valuation, or an appropriate carrying basis.
+Recognized `MERGER MER FROM` and `MERGER MER PAYOUT` rows now produce one
+**zero-value manual-review reminder per CSV row**, plus a warning identifying
+its CSV line number. The converter stays entirely CSV→OFX and does not read a
+GnuCash book or database.
 
-A synthetic sale/purchase pair passes native libofx parsing with both security
-references intact. Such a representation creates an ordinary disposal and
-purchase: offsetting amounts can leave cash unchanged while giving the new
-holding a different basis or acquisition date. It is therefore not a generic
-basis-preserving merger operation. The history CSV has no dedicated original
-lot basis or acquisition-date fields.
+Each reminder carries an OFX transaction memo beginning with the searchable
+marker **`FIDELITY_REVIEW MERGER`**, followed by:
 
-Automatic handling requires confirmed cash semantics, unambiguous old/new
-security identification, and an explicit choice of how basis and lot history
-are preserved. A basis-preserving GnuCash-native workflow would need additional
-basis data or access to the existing ledger. Merger rows currently stop
-conversion rather than being silently omitted or relabeled as ordinary trades.
-Production 0.9.3 also hardcodes investment identifiers as TICKER; emitting
-embedded CUSIPs correctly requires the patched core.
+> Enter exchange manually; verify basis/lots; cash/shares unchanged.
+
+GnuCash 5.14 uses the OFX memo as the transaction description when no separate
+name is provided, and also copies it into the imported split memo. After
+importing, search transaction descriptions for `FIDELITY_REVIEW MERGER` to find
+the reminders. They appear in the investment account's cash register; no
+security account is selected or created for a reminder.
+
+The memo includes the original action, description, quantity, symbol, CSV
+Amount (explicitly labeled “reference only”), commission, and fees. Keep the
+CSV available: libofx can truncate long memos, so the review marker, instruction,
+quantity, and reference amount precede the longer original descriptions.
+With the default stable-ID strategy, reminder IDs derive from the source rows,
+so changing their memo wording does not itself change those IDs.
+
+**The share exchange still needs to be entered manually in GnuCash.** These
+reminders change neither cash nor share quantities and do not set basis, lot
+dates, income, or expenses. Nonzero exchange values and their differences are
+not treated as cash or inferred fees. Cash-balance checks mark merger intervals
+as unverified rather than corroborating them from the placeholder zero.
+Do not use the CSV exchange valuations as carrying basis without verifying the
+corporate action and your existing holdings. Use the
+[native split and merger workflow](https://wiki.gnucash.org/docs/C/gnucash-guide/invest-splitsnmergers1.html)
+as appropriate; after handling the event, mark the reminder's description
+`FIDELITY_REVIEW_DONE MERGER` to distinguish completed reviews while retaining
+its import ID.
+
+Merger reminders require the patched core through commit `a696a7f` (including
+`eabb2ca`): zero-value bank entries must pass validation, and cash-only investment
+files must omit empty security lists. Update **both forks** before reconverting.
+Production 0.9.3 and older patched cores receive an explicit compatibility error
+when zero-value notes are unsupported; other supported conversions retain
+their existing compatibility. Unrecognized merger action formats still stop
+conversion.
 
 ### Upstream compatibility
 

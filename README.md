@@ -164,8 +164,17 @@ The confirmed mappings use shares and amounts with matching signs:
 | --- | --- |
 | Contributions, positive shares and amount | Fund purchase plus an equal contribution cash credit; net cash zero. |
 | ADMINISTRATIVE FEES, negative shares and amount | Fund-unit redemption plus a separate cash fee debit; net cash zero. |
+| Dividend, positive shares and amount | Dividend income plus a fund purchase of the reported units; net cash zero. |
 | Exchanges, positive or negative shares and amount | Fund purchase or sale in the supplied direction. No missing balancing leg is invented. |
 | Realized Gain/Loss, zero shares | Zero-value `FIDELITY_REVIEW NETBENEFITS_GAIN_LOSS` reminder; source amount retained as reference only. |
+
+Dividend rows with positive units are treated as reinvested dividends:
+`INCOME/DIV` records the income and `BUYOTHER` records the purchase using the
+same amount and fund identifier. The dividend is not classified as a
+contribution. The [synthetic dividend example](tests/fixtures/netbenefits/History_for_Account_SYNTHETIC_NETBENEFITS_DIVIDENDS.csv)
+covers multiple payments and fractional units; its names, dates, shares, and
+amounts are invented. Zero-unit or negative dividend rows require separately
+confirmed conventions and currently stop conversion.
 
 Contributions generate a `FIDELITY_REVIEW CONTRIBUTION_SOURCE` memo and warning:
 select the actual funding account when importing into GnuCash. The CSV does not
@@ -190,8 +199,8 @@ Unsupported precision and unconfirmed sign/unit combinations stop conversion.
 Transaction IDs derive from the normalized source record and each generated
 leg's role, so they survive reordering, overlapping exports, and equivalent
 numeric formatting. Renaming a fund or changing the configured account changes
-its identity. Contribution and fee rows each generate **two OFX entries**;
-exchange and gain/loss rows generate one. The conversion log reports both source
+its identity. Contributions, reinvested dividends, and fees each generate
+**two OFX entries**. Exchange and gain/loss rows generate one. The conversion log reports both source
 and output counts. No cash-balance verification is claimed because this format
 contains no running cash balance.
 
@@ -232,7 +241,7 @@ CI builds a wheel and tests its installer metadata on Python 3.10–3.14. To inc
 
 ### Native importer checks
 
-The patched-core CI job also checks all eight reviewed synthetic CSV fixtures
+The patched-core CI job also checks all nine reviewed synthetic CSV fixtures
 with libofx's `ofxdump`, the parser library used by GnuCash. These integration
 tests require the patched core through `7dbbfd4`: correct element order,
 security transactions before cash movements, omission of incomplete investment

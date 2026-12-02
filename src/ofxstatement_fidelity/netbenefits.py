@@ -35,6 +35,8 @@ class NetBenefitsCSVParser(FidelityCSVParser):
         if action not in {
             "contribution",
             "contributions",
+            "dividend",
+            "dividends",
             "administrative fees",
             "exchange",
             "exchanges",
@@ -127,7 +129,10 @@ class NetBenefitsCSVParser(FidelityCSVParser):
             not units
             or not amount
             or (units > 0) != (amount > 0)
-            or (action in ("contribution", "contributions") and amount < 0)
+            or (
+                action in ("contribution", "contributions", "dividend", "dividends")
+                and amount < 0
+            )
             or (action == "administrative fees" and amount > 0)
         ):
             raise ParseError(
@@ -160,6 +165,23 @@ class NetBenefitsCSVParser(FidelityCSVParser):
             )
         elif action == "administrative fees":
             result.append(("fee", self.bank(date, amount, "FEE", memo)))
+        elif action in ("dividend", "dividends"):
+            # The row supplies both dividend income and the units bought with
+            # it. Two existing standard transactions preserve both, with no
+            # contribution credit and no residual cash.
+            income = InvestStatementLine(
+                date=date,
+                memo=memo,
+                trntype="INCOME",
+                trntype_detailed="DIV",
+                security_id=trade.security_id,
+                amount=amount,
+                security_id_type=trade.security_id_type,
+                security_type=trade.security_type,
+                security_name=trade.security_name,
+            )
+            income.date_user = date
+            result.append(("dividend_income", income))
         return result
 
     def parse(self) -> Statement:

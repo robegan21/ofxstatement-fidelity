@@ -16,6 +16,7 @@ __pycache__/
 !tests/fixtures/treasury/History_for_Account_SYNTHETIC_BILLS.csv
 !tests/fixtures/treasury/History_for_Account_SYNTHETIC_NOTES.csv
 !tests/fixtures/netbenefits/History_for_Account_SYNTHETIC_NETBENEFITS.csv
+!tests/fixtures/netbenefits/History_for_Account_SYNTHETIC_NETBENEFITS_DIVIDENDS.csv
 
 # --- Distribution / Packaging ---
 build/

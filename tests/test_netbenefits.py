@@ -320,3 +320,101 @@ def test_one_sided_exchange_is_flagged_even_within_rounding_tolerance(csv_file):
     row[3:5] = ["-0.001", "-0.01"]
     statement = FidelityCSVParser(csv_file([row], HEADER)).parse()
     assert "FIDELITY_REVIEW NETBENEFITS_EXCHANGE" in statement.invest_lines[0].memo
+
+
+@PATCHED
+@pytest.mark.parametrize("action", ["Dividend", "DIVIDEND", "Dividends"])
+@pytest.mark.parametrize("shares,amount", [("0.125", "0.50"), ("0.12345678", "2.50")])
+def test_dividend_reinvests_income_without_residual_cash(
+    csv_file, caplog, action, shares, amount
+):
+    row = ["10/30/2040", "SYNTHETIC DIVIDEND FUND", action, shares, amount]
+    statement = FidelityCSVParser(csv_file([row], HEADER)).parse()
+    assert len(statement.invest_lines) == 2
+    income = next(line for line in statement.invest_lines if line.trntype == "INCOME")
+    purchase = next(
+        line for line in statement.invest_lines if line.trntype == "BUYOTHER"
+    )
+    assert income.trntype_detailed == "DIV"
+    assert income.amount == Decimal(amount)
+    assert income.units is None and income.unit_price is None
+    assert purchase.amount == -Decimal(amount)
+    assert purchase.units == Decimal(shares)
+    assert income.security_id == purchase.security_id
+    assert income.security_name == purchase.security_name == row[1]
+    assert income.security_type == purchase.security_type == "OTHER"
+    assert income.id != purchase.id
+    assert all(not line.fees for line in statement.invest_lines)
+    assert sum((line.amount for line in statement.invest_lines), Decimal(0)) == 0
+    assert "CONTRIBUTION_SOURCE" not in caplog.text
+    assert "SYNTHETIC DIVIDEND FUND" not in caplog.text
+    root = xml_root(statement)
+    assert root.findtext(".//INCOME/INCOMETYPE") == "DIV"
+    assert Decimal(root.findtext(".//INCOME/TOTAL")) == Decimal(amount)
+    assert root.find(".//INCOME/UNITS") is None
+    assert root.find(".//INCOME/UNITPRICE") is None
+    assert root.find(".//INVBANKTRAN") is None
+    assert Decimal(root.findtext(".//BUYOTHER/INVBUY/UNITS")) == Decimal(shares)
+    assert Decimal(root.findtext(".//BUYOTHER/INVBUY/TOTAL")) == -Decimal(amount)
+    assert len(root.findall(".//OTHERINFO")) == 1
+
+
+@PATCHED
+@pytest.mark.parametrize(
+    "shares,amount", [("0", "0.50"), ("-0.125", "-0.50"), ("0.125", "-0.50")]
+)
+def test_unconfirmed_dividend_shapes_do_not_invent_movements(csv_file, shares, amount):
+    row = ["10/30/2040", "SYNTHETIC DIVIDEND FUND", "Dividend", shares, amount]
+    with pytest.raises(ParseError) as error:
+        FidelityCSVParser(csv_file([row], HEADER)).parse()
+    assert error.value.message == "Unconfirmed NetBenefits unit/amount convention"
+
+
+@PATCHED
+def test_adding_dividend_does_not_change_existing_netbenefits_ids(csv_file):
+    original = records()
+    first = FidelityCSVParser(csv_file(original, HEADER)).parse()
+    dividend = ["10/30/2040", original[0][1], "Dividend", "0.125", "0.50"]
+    second = FidelityCSVParser(csv_file([dividend] + original, HEADER)).parse()
+    assert {line.id for line in first.invest_lines}.issubset(
+        {line.id for line in second.invest_lines}
+    )
+    fund_ids = {line.security_id for line in first.invest_lines if line.security_id}
+    assert {
+        line.security_id for line in second.invest_lines if line.security_id
+    } == fund_ids
+
+
+@PATCHED
+def test_native_parser_reads_dividend_income_and_reinvestment(csv_file, tmp_path):
+    executable = os.environ.get("FIDELITY_OFXDUMP")
+    if not executable:
+        pytest.skip("Set FIDELITY_OFXDUMP for native libofx integration")
+    row = ["10/30/2040", "SYNTHETIC DIVIDEND FUND", "Dividend", "0.125", "0.50"]
+    statement = FidelityCSVParser(csv_file([row], HEADER)).parse()
+    output = tmp_path / "synthetic-netbenefits-dividend.ofx"
+    output.write_text(OfxWriter(statement).toxml(), encoding="utf-8")
+    parsed = subprocess.run(
+        [executable, str(output)], capture_output=True, text=True, timeout=30
+    )
+    assert parsed.returncode == 0
+    assert "LibOFX ERROR" not in parsed.stderr
+    callbacks = parsed.stdout.split("ofx_proc_transaction():")[1:]
+    assert len(callbacks) == 2
+    assert any("Investment transaction type: INCOME" in block for block in callbacks)
+    assert any("Investment transaction type: BUYOTHER" in block for block in callbacks)
+    assert all(
+        "Name of the security: SYNTHETIC DIVIDEND FUND" in block for block in callbacks
+    )
+    assert all(line.id in parsed.stdout for line in statement.invest_lines)
+
+
+@pytest.mark.skipif(SUPPORTED, reason="Older core only")
+def test_dividend_does_not_bypass_netbenefits_core_requirement(csv_file):
+    row = ["10/30/2040", "SYNTHETIC DIVIDEND FUND", "Dividend", "0.125", "0.50"]
+    with pytest.raises(ParseError) as error:
+        FidelityCSVParser(csv_file([row], HEADER)).parse()
+    assert error.value.message == (
+        "NetBenefits conversion requires the updated patched ofxstatement core "
+        "with named OTHER investments and unit precision support"
+    )

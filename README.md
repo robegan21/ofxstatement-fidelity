@@ -215,21 +215,43 @@ Import the resulting `history.ofx` file into GnuCash or your preferred finance s
 
 ### Stock distributions, transfers, and splits
 
-Stock distributions and ACAT security transfers use `TRANSFER` with an explicit `IN`/`OUT` direction. These transactions require the patched core with `TFERACTION` support; production 0.9.3 receives an explicit error. Cash transfers, check receipts, wire transfers, card transactions, capital gains, and cash-in-lieu income work with both core versions.
+Stock distributions and ACAT security transfers use `TRANSFER` with an explicit
+`IN`/`OUT` direction. This requires the patched core's `TFERACTION` support;
+production 0.9.3 receives an explicit error. Direction-field support alone does
+not establish that the accounting application's importer accepts the result.
 
-Fidelity does not provide a reliable ratio for every stock split. Unsupported split actions produce a parse error and require manual handling; the converter does not invent a split ratio or silently omit them.
+**GnuCash 5.14 limitation:** a standard share-only OFX `TRANSFER` has no
+`TOTAL` field. A native libofx probe parses its units and security correctly
+but reports no monetary amount. GnuCash 5.14's
+[transaction callback](https://github.com/Gnucash/gnucash/blob/5.14/gnucash/import-export/ofx/gnc-ofx-import.cpp)
+rejects transactions without a valid amount before they reach the matcher.
+Check imported counts; use GnuCash's native workflow for unsupported exchanges.
 
-**Recommendation for GnuCash:**
-A common approach is to manually edit the imported transaction:
+Fidelity does not provide a reliable ratio for every stock split. Unsupported
+split actions produce a parse error and require manual handling; the converter
+does not invent a split ratio or silently omit them. GnuCash documents its
+[native split and merger workflow](https://wiki.gnucash.org/docs/C/gnucash-guide/invest-splitsnmergers1.html).
 
-1. Treat a split (e.g., 4:1 on 100 shares) as a net 300 share transfer.
-2. Adjust the transaction to:
-* **-100 shares** at a sale price of the remaining cost basis.
-* **+400 shares** at a buy price of the remaining cost basis.
+### Merger exchanges
 
+`MERGER MER FROM` and `MERGER MER PAYOUT` remain unsupported while automatic
+handling is investigated. A nonzero CSV Amount alone does not identify whether
+it is cash, an exchange valuation, or an appropriate carrying basis.
 
+A synthetic sale/purchase pair passes native libofx parsing with both security
+references intact. Such a representation creates an ordinary disposal and
+purchase: offsetting amounts can leave cash unchanged while giving the new
+holding a different basis or acquisition date. It is therefore not a generic
+basis-preserving merger operation. The history CSV has no dedicated original
+lot basis or acquisition-date fields.
 
-This preserves the per-share gain calculations, though the date may not perfectly align for long-term capital gain tax tracking.
+Automatic handling requires confirmed cash semantics, unambiguous old/new
+security identification, and an explicit choice of how basis and lot history
+are preserved. A basis-preserving GnuCash-native workflow would need additional
+basis data or access to the existing ledger. Merger rows currently stop
+conversion rather than being silently omitted or relabeled as ordinary trades.
+Production 0.9.3 also hardcodes investment identifiers as TICKER; emitting
+embedded CUSIPs correctly requires the patched core.
 
 ### Upstream compatibility
 

@@ -93,6 +93,28 @@ and accrued interest are not silently conflated. Use the full export format
 for those trades; a present but blank accrued-interest cell retains its
 existing meaning of no reported accrued interest.
 
+Fidelity Crypto actions in the form `0.12345678 BTC deposited` with
+`Type=Deposit` produce a zero-value reminder marked
+**`FIDELITY_REVIEW CRYPTO_DEPOSIT`**, with a warning identifying the CSV line.
+This also accepts the shorter 10-column header and blank Price, Quantity, and
+Amount cells. The positive crypto quantity comes from the action; a supplied
+Symbol or Quantity column must agree with it.
+
+**Enter the actual crypto deposit manually in GnuCash.** The imported
+transaction memo says “source/basis unspecified; cash/crypto holdings unchanged”
+and preserves the exact quantity, including eight decimal places, symbol,
+original action, description, and source price/fee fields. No source, purchase
+cost, zero basis, income, or cash movement is inferred. Any CSV Amount is retained
+as reference information rather than booked as cash. Balance checks mark these
+reminder intervals as unverified.
+
+This uses the same review-note workaround as mergers because GnuCash 5.14
+rejects standard share-only OFX transfers lacking a monetary amount. It requires
+the patched core's zero-value bank-entry support and cash-only writer fixes;
+production 0.9.3 receives an explicit compatibility error. Only the confirmed
+quantity/symbol/deposited action format is added here; other crypto-specific
+action formats have not been added.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

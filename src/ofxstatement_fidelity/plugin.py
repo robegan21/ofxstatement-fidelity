@@ -62,6 +62,10 @@ class FidelityCSVParser(AbstractStatementParser):
 
     merger_action = re.compile(r"^MERGER MER (?:FROM|PAYOUT)(?: |$)")
     merger_review_marker = "FIDELITY_REVIEW MERGER"
+    crypto_deposit_action = re.compile(
+        r"([0-9]+(?:\.[0-9]+)?) ([A-Z][A-Z0-9]{1,9}) deposited"
+    )
+    crypto_deposit_review_marker = "FIDELITY_REVIEW CRYPTO_DEPOSIT"
     stock_action_cusip = re.compile(r"\(([A-Z0-9]{8}[0-9])\) \((?:Cash|Margin)\)$")
 
     # Pre-compile regex patterns for performance
@@ -274,7 +278,8 @@ class FidelityCSVParser(AbstractStatementParser):
             return None
 
         merger = self.merger_action.match(line[1]) is not None
-        treasury_type = None if merger else self.treasury_type(line)
+        crypto_deposit = self.crypto_deposit_action.fullmatch(line[1])
+        treasury_type = None if merger or crypto_deposit else self.treasury_type(line)
         if treasury_type and not all(
             hasattr(InvestStatementLine, name)
             for name in (
@@ -314,6 +319,8 @@ class FidelityCSVParser(AbstractStatementParser):
 
         if merger:
             return self.parse_merger_review(line, invest_stmt_line)
+        if crypto_deposit:
+            return self.parse_crypto_deposit(line, invest_stmt_line, crypto_deposit)
 
         if treasury_type:
             return self.parse_treasury(line, invest_stmt_line, treasury_type)
@@ -421,6 +428,61 @@ class FidelityCSVParser(AbstractStatementParser):
             self.cur_record,
         )
 
+    def require_review_note_support(self, line, category):
+        line.id = "pending"
+        try:
+            line.assert_valid()
+        except AssertionError:
+            raise ParseError(
+                self.cur_record,
+                f"{category} review notes require the updated patched ofxstatement "
+                "core with zero-value bank entry support",
+            ) from None
+
+    def parse_crypto_deposit(self, row, line, action):
+        quantity, symbol = action.groups()
+        if self.parse_numeric_field(quantity, "Action quantity") <= 0:
+            raise ParseError(
+                self.cur_record, "Crypto deposit quantity must be positive"
+            )
+        if row[2] and row[2] != symbol:
+            raise ParseError(
+                self.cur_record,
+                "Crypto symbol differs between Action and Symbol fields",
+            )
+        if row[4] != "Deposit":
+            raise ParseError(
+                self.cur_record, "Crypto deposit action requires Type=Deposit"
+            )
+        if row[6] and self.parse_decimal(row[6]) != self.parse_decimal(quantity):
+            raise ParseError(
+                self.cur_record,
+                "Crypto quantity differs between Action and Quantity fields",
+            )
+        # A deposit does not establish its source or original basis. GnuCash
+        # also drops standard share-only TRANSFER entries without an amount.
+        # Preserve all decimal places in a review memo, without fake cash,
+        # a zero-basis purchase, or silently rounded crypto units.
+        line.trntype, line.trntype_detailed = "INVBANKTRAN", "OTHER"
+        line.amount, line.fees = D(0), None
+        line.memo = (
+            f"{self.crypto_deposit_review_marker}: Enter crypto deposit manually; "
+            "source/basis unspecified; cash/crypto holdings unchanged. "
+            f"Quantity={quantity}; Symbol={symbol}; "
+            f"CSV Amount={row[10] or '(blank)'} (reference only); "
+            f"{row[1]}; Description={row[3]}; "
+            f"CSV Quantity={row[6] or '(blank)'}; Price={row[5] or '(blank)'}; "
+            f"Commission={row[7] or '(blank)'}; Fees={row[8] or '(blank)'}"
+        )
+        self.require_review_note_support(line, "Crypto deposit")
+        LOG.warning(
+            "CSV line %d: %s: zero-value reminder only; enter crypto deposit "
+            "manually; source/basis unspecified; no cash or crypto holdings booked",
+            self.cur_record,
+            self.crypto_deposit_review_marker,
+        )
+        return line
+
     def parse_merger_review(self, row, line):
         # Amounts on these exchange rows need not be cash or carrying basis.
         # Emit an explicit reminder, leaving the actual exchange to the user.
@@ -437,15 +499,7 @@ class FidelityCSVParser(AbstractStatementParser):
         )
         # Older cores reject zero bank amounts. Never replace zero with a
         # fictitious cash amount or bypass their validation to force an import.
-        line.id = "pending"
-        try:
-            line.assert_valid()
-        except AssertionError:
-            raise ParseError(
-                self.cur_record,
-                "Merger review notes require the updated patched ofxstatement "
-                "core with zero-value bank entry support",
-            ) from None
+        self.require_review_note_support(line, "Merger")
         LOG.warning(
             "CSV line %d: %s: zero-value reminder only; enter the exchange "
             "manually in GnuCash and verify basis/lots; source Amount is not "
@@ -561,7 +615,12 @@ class FidelityCSVParser(AbstractStatementParser):
         if (
             line.trntype == "TRANSFER"
             or line.amount is None
-            or (line.memo or "").startswith(FidelityCSVParser.merger_review_marker)
+            or (line.memo or "").startswith(
+                (
+                    FidelityCSVParser.merger_review_marker,
+                    FidelityCSVParser.crypto_deposit_review_marker,
+                )
+            )
         ):
             return None
         # The standard writer emits TOTAL and ACCRDINT with two decimal places.

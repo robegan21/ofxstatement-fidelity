@@ -85,4 +85,4 @@ jobs:
       working-directory: fidelity
       env:
         FIDELITY_OFXDUMP: ofxdump
-      run: python -m pytest tests/test_libofx.py tests/test_fees.py tests/test_interest.py tests/test_checks.py tests/test_mergers.py tests/test_security_ids.py tests/test_security_interest.py tests/test_retirement_cash.py
+      run: python -m pytest tests/test_libofx.py tests/test_fees.py tests/test_interest.py tests/test_checks.py tests/test_mergers.py tests/test_security_ids.py tests/test_security_interest.py tests/test_retirement_cash.py tests/test_optional_headers.py

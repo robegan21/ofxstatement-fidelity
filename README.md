@@ -73,6 +73,26 @@ generated for this fallback. Recognized Treasury interest keeps its existing
 their existing mappings. This cash-interest mapping is accepted by both the
 patched core and production 0.9.3.
 
+Both the full brokerage header and this shorter account format are supported:
+
+```csv
+Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Fees ($),Amount ($),Settlement Date
+```
+
+`Commission`, `Accrued Interest`, and `Cash Balance` columns may be omitted.
+Fields are matched by name, including reordered columns and headers with or
+without the ` ($)` suffix. Omitted fields normalize to blank; supplied fees and
+net cash amounts are retained. Equivalent omitted/blank numeric fields keep
+the same stable transaction IDs. Missing cash balances are reported as
+unverified, including in strict balance-check mode.
+
+Missing required columns, duplicate or unknown column names, and records whose
+width differs from the header still cause errors. Treasury-note purchases,
+sales, and redemptions require an `Accrued Interest` column so that principal
+and accrued interest are not silently conflated. Use the full export format
+for those trades; a present but blank accrued-interest cell retains its
+existing meaning of no reported accrued interest.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

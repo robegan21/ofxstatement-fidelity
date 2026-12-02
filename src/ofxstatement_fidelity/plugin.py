@@ -58,6 +58,8 @@ class FidelityCSVParser(AbstractStatementParser):
         "Settlement Date",
     )
 
+    optional_columns = frozenset(("Commission", "Accrued Interest", "Cash Balance"))
+
     merger_action = re.compile(r"^MERGER MER (?:FROM|PAYOUT)(?: |$)")
     merger_review_marker = "FIDELITY_REVIEW MERGER"
     stock_action_cusip = re.compile(r"\(([A-Z0-9]{8}[0-9])\) \((?:Cash|Margin)\)$")
@@ -620,7 +622,9 @@ class FidelityCSVParser(AbstractStatementParser):
                 if "Run Date" in names:
                     if (
                         len(names) != len(set(names))
-                        or not set(self.columns).issubset(names)
+                        or not (set(self.columns) - self.optional_columns).issubset(
+                            names
+                        )
                         or not set(names).issubset(
                             set(self.columns) | {"Account", "Account Number"}
                         )
@@ -628,7 +632,10 @@ class FidelityCSVParser(AbstractStatementParser):
                         raise ParseError(
                             self.cur_record, "Invalid or ambiguous CSV header"
                         )
-                    column_order = [names.index(column) for column in self.columns]
+                    column_order = [
+                        names.index(column) if column in names else None
+                        for column in self.columns
+                    ]
                     expected_width = len(names)
                     account_column = (
                         names.index("Account Number")
@@ -660,7 +667,10 @@ class FidelityCSVParser(AbstractStatementParser):
                             self.cur_record, "Cannot merge multiple source accounts"
                         )
                     source_account = row_account
-                csv_line = [csv_line[index].strip() for index in column_order]
+                csv_line = [
+                    csv_line[index].strip() if index is not None else ""
+                    for index in column_order
+                ]
                 for index in (5, 6, 7, 8, 9, 11):
                     if csv_line[index] == "--":
                         csv_line[index] = ""
@@ -681,6 +691,17 @@ class FidelityCSVParser(AbstractStatementParser):
                         or balance_text in ("", "--", "n/a", "unavailable")
                         else self.parse_numeric_field(csv_line[11], "Cash Balance")
                     )
+                    if (
+                        column_order[9] is None
+                        and csv_line[1].startswith(
+                            ("YOU BOUGHT ", "YOU SOLD ", "REDEMPTION PAYOUT ")
+                        )
+                        and self.treasury_type(csv_line) == "COUPON"
+                    ):
+                        raise ParseError(
+                            self.cur_record,
+                            "Treasury note trades require the Accrued Interest column",
+                        )
                     invest_stmt_line = self.parse_record(csv_line)
                     if invest_stmt_line is None:
                         raise ParseError(

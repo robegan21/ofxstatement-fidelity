@@ -60,6 +60,7 @@ class FidelityCSVParser(AbstractStatementParser):
 
     merger_action = re.compile(r"^MERGER MER (?:FROM|PAYOUT)(?: |$)")
     merger_review_marker = "FIDELITY_REVIEW MERGER"
+    stock_action_cusip = re.compile(r"\(([A-Z0-9]{8}[0-9])\) \((?:Cash|Margin)\)$")
 
     # Pre-compile regex patterns for performance
     mappings = [
@@ -345,6 +346,24 @@ class FidelityCSVParser(AbstractStatementParser):
         # 2. Extract Data based on Type
         if invest_stmt_line.trntype in ("BUYSTOCK", "SELLSTOCK"):
             invest_stmt_line.security_id = line[2]
+            if not line[2]:
+                # Fidelity may retain the original CUSIP in the action after a
+                # symbol disappears. "EXCHANGED FOR CUSIP" in Description names
+                # the replacement, which must not be used for this earlier trade.
+                identifier = self.stock_action_cusip.search(action)
+                if identifier:
+                    if not all(
+                        hasattr(InvestStatementLine, field)
+                        for field in ("security_id_type", "security_type")
+                    ):
+                        raise ParseError(
+                            self.cur_record,
+                            "Action CUSIP conversion requires the updated patched "
+                            "ofxstatement core",
+                        )
+                    invest_stmt_line.security_id = identifier.group(1)
+                    invest_stmt_line.security_id_type = "CUSIP"
+                    invest_stmt_line.security_type = "STOCK"
             invest_stmt_line.unit_price = self.parse_numeric_field(line[5], "Price")
             invest_stmt_line.units = self.parse_numeric_field(line[6], "Quantity")
 

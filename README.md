@@ -31,6 +31,20 @@ The posting date remains `Run Date`. A negative entry is retained as a separate
 transaction; the converter does not infer which earlier deposit to correct or
 why it was reversed.
 
+For ordinary stock buys/sells with a blank Symbol, a CUSIP-form identifier in
+the action's final `(identifier) (Cash)` or `(identifier) (Margin)` suffix is used
+as the original security's OFX `CUSIP` identifier. These rows require the
+patched core's explicit identifier-type support; production 0.9.3 receives a
+clear compatibility error. A CUSIP alone does not make the security a debt
+instrument. Existing nonblank symbols keep their ticker-based identity.
+
+An `EXCHANGED FOR CUSIP ...` description refers to a replacement security and
+is never used to relabel an earlier purchase or sale. The trade's quantity,
+price, net cash amount, memo, and source-based ID remain unchanged. If GnuCash
+asks you to select an account or commodity for the recovered CUSIP, match the
+**original holding**, not the replacement involved in the later merger.
+The converter does not merge ticker and CUSIP identities across unrelated rows.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

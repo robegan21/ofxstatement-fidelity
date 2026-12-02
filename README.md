@@ -45,6 +45,28 @@ asks you to select an account or commodity for the recovered CUSIP, match the
 **original holding**, not the replacement involved in the later merger.
 The converter does not merge ticker and CUSIP identities across unrelated rows.
 
+Non-Treasury `INTEREST ...` entries, including corporate-note coupons, use
+signed cash interest (`INVBANKTRAN/INT`). The CSV amount is preserved once and
+`Run Date` is the posting date; an `as of` date remains in the memo. Zero
+quantity and blank price are valid for these cash payments.
+
+Each such row warns by CSV line number and carries the searchable transaction
+memo **`FIDELITY_REVIEW INTEREST`**: “Cash interest imported; review interest
+income account for this security.” The memo retains the source security
+reference, action, description, commission, fees, and accrued-interest fields.
+Select the appropriate interest income account during GnuCash import and review
+the transaction's description/memo afterward. This is the actual cash payment,
+not an additional zero-value reminder. Long source descriptions may be truncated
+by libofx, so the instruction and security reference come first.
+
+The converter does not invent the par value required by OFX
+[debt security metadata](https://financialdataexchange.org/wp-content/uploads/2025/12/OFX-Banking-Specification-v2.3.pdf)
+or mislabel the bond as a stock. No share movement or bond-security linkage is
+generated for this fallback. Recognized Treasury interest keeps its existing
+`INCOME/INTEREST` conversion, and `INTEREST EARNED` and `MARGIN INTEREST` retain
+their existing mappings. This cash-interest mapping is accepted by both the
+patched core and production 0.9.3.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

@@ -74,6 +74,7 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^TRANSFERRED TO "), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^DIRECT DEPOSIT "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^INTEREST EARNED "), "INVBANKTRAN", "CREDIT"),
+        (re.compile(r"^INTEREST(?: |$)"), "INVBANKTRAN", "INT"),
         (re.compile(r"^MARGIN INTEREST(?: |$)"), "INVBANKTRAN", "INT"),
         (re.compile(r"^CONTRIBUTION "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIC CONTR "), "INVBANKTRAN", "CREDIT"),
@@ -386,7 +387,35 @@ class FidelityCSVParser(AbstractStatementParser):
                 invest_stmt_line.trntype = "INVBANKTRAN"
                 invest_stmt_line.trntype_detailed = "CREDIT"
 
+        if (
+            invest_stmt_line.trntype == "INVBANKTRAN"
+            and invest_stmt_line.trntype_detailed == "INT"
+            and re.match(r"^INTEREST(?: |$)", action)
+        ):
+            self.annotate_security_interest(line, invest_stmt_line)
+
         return invest_stmt_line
+
+    def annotate_security_interest(self, row, line):
+        # The cash payment is explicit; the par denomination needed by DEBTINFO
+        # is not. Keep the reference in a memo instead of inventing a security
+        # record or labeling a corporate bond as stock.
+        if line.amount is None:
+            raise ParseError(self.cur_record, "Missing required field: Amount")
+        line.memo = (
+            "FIDELITY_REVIEW INTEREST: Cash interest imported; review interest "
+            "income account for this security. "
+            f"Security={row[2] or '(blank)'}; {row[1]}; Description={row[3]}; "
+            f"Commission={row[7] or '(blank)'}; Fees={row[8] or '(blank)'}; "
+            f"Accrued Interest={row[9] or '(blank)'}"
+        )
+        line.fees = None
+        LOG.warning(
+            "CSV line %d: FIDELITY_REVIEW INTEREST: cash interest imported; "
+            "review interest income account for this security; "
+            "security metadata has not been inferred",
+            self.cur_record,
+        )
 
     def parse_merger_review(self, row, line):
         # Amounts on these exchange rows need not be cash or carrying basis.

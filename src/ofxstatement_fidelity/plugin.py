@@ -59,6 +59,10 @@ class FidelityCSVParser(AbstractStatementParser):
     )
 
     optional_columns = frozenset(("Commission", "Accrued Interest", "Cash Balance"))
+    disclaimer_start = (
+        "The data and information in this spreadsheet is provided to you solely"
+    )
+    footer_reference = re.compile(r"[0-9]{7,}\.[0-9]+\.[0-9]+")
 
     merger_action = re.compile(r"^MERGER MER (?:FROM|PAYOUT)(?: |$)")
     merger_review_marker = "FIDELITY_REVIEW MERGER"
@@ -667,6 +671,7 @@ class FidelityCSVParser(AbstractStatementParser):
         with open(self.filename, "r", encoding="utf-8-sig", newline="") as fin:
             self.fin = fin
             column_order = None
+            in_disclaimer = False
             identities = {}
             expected_width = 0
             account_column = None
@@ -696,21 +701,32 @@ class FidelityCSVParser(AbstractStatementParser):
                         for column in self.columns
                     ]
                     expected_width = len(names)
+                    in_disclaimer = False
                     account_column = (
                         names.index("Account Number")
                         if "Account Number" in names
                         else None
                     )
                     continue
-                # Fidelity's disclaimer consists of unstructured single-field lines.
-                if len(csv_line) == 1 and not csv_line[0].strip()[:1].isdigit():
-                    continue
+                # Keep numeric-looking rows strict unless a known disclaimer
+                # has begun and this is a single-field dotted footer reference.
+                if len(csv_line) == 1:
+                    text = csv_line[0].strip()
+                    if column_order is not None and text.startswith(
+                        self.disclaimer_start
+                    ):
+                        in_disclaimer = True
+                    if not text[:1].isdigit() or (
+                        in_disclaimer and self.footer_reference.fullmatch(text)
+                    ):
+                        continue
                 if column_order is None:
                     raise ParseError(self.cur_record, "Missing CSV header")
                 if len(csv_line) != expected_width:
                     raise ParseError(
                         self.cur_record, "Transaction column count differs from header"
                     )
+                in_disclaimer = False
                 if any(self.invalid_xml_text.search(value) for value in csv_line):
                     raise ParseError(
                         self.cur_record, "Invalid XML character in transaction"

@@ -115,6 +115,16 @@ production 0.9.3 receives an explicit compatibility error. Only the confirmed
 quantity/symbol/deposited action format is added here; other crypto-specific
 action formats have not been added.
 
+Standard single-field Fidelity disclaimer lines are ignored. Once the
+disclaimer beginning “The data and information in this spreadsheet is provided
+to you solely…” is encountered after a valid header, a single-field dotted
+numeric reference such as `1234567.1.0` is also recognized as footer metadata.
+This supports the Fidelity Crypto footer, including its quoted disclosure
+lines and download timestamp. Parsing continues through the file: malformed
+CSV, incorrect multi-field record widths, and date-like single-field lines
+remain errors, and later transaction rows are processed. A new header or data
+record resets the footer context.
+
 ## Installation
 
 The plugin requires Python 3.10 or newer. Builds use the pinned, hash-verified setuptools release in `requirements/build.txt`.

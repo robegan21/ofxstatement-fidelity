@@ -5,6 +5,7 @@ import os
 import subprocess
 from decimal import Decimal
 from importlib.metadata import version
+from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
@@ -156,15 +157,21 @@ def test_crypto_reminders_require_zero_bank_support(csv_file, transaction, monke
 
 
 @PATCHED
+@pytest.mark.parametrize("footer", [False, True])
 def test_native_parser_keeps_crypto_review_and_eight_decimal_quantity(
-    csv_file, transaction, tmp_path
+    csv_file, transaction, tmp_path, footer
 ):
     executable = os.environ.get("FIDELITY_OFXDUMP")
     if not executable:
         pytest.skip("Set FIDELITY_OFXDUMP for native libofx integration")
-    statement = FidelityCSVParser(
-        csv_file([deposit_row(transaction)]), balance_check="off"
-    ).parse()
+    row = deposit_row(transaction)
+    short_row = [row[FidelityCSVParser.columns.index(name)] for name in SHORT_COLUMNS]
+    filename = csv_file([short_row], SHORT_COLUMNS)
+    if footer:
+        boilerplate = Path(__file__).parent / "fixtures" / "crypto" / "footer.txt"
+        with open(filename, "a", encoding="utf-8", newline="") as stream:
+            stream.write("\n" + boilerplate.read_text(encoding="utf-8"))
+    statement = FidelityCSVParser(filename, balance_check="off").parse()
     output = tmp_path / "synthetic-crypto-deposit.ofx"
     output.write_text(OfxWriter(statement).toxml(), encoding="utf-8")
     result = subprocess.run(

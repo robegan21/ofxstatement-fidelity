@@ -1,0 +1,27 @@
+The data and information in this spreadsheet is provided to you solely for your use and is not for distribution. The spreadsheet is provided for
+"informational purposes only, and is not intended to provide advice, nor should it be construed as an offer to sell, a solicitation of an offer to buy or a recommendation"
+"for any security, digital asset or insurance product by Fidelity or any third party. Data and information shown is based on information known to Fidelity as of the date it was"
+exported and is subject to change. It should not be used in place of your account statements or trade confirmations and is not intended for tax reporting
+"purposes. For more information on the data included in this spreadsheet, including any limitations thereof, go to Fidelity.com."
+
+Fidelity Crypto® is offered by Fidelity Digital Assets®.
+
+"Investing involves risk, including risk of total loss."
+
+"Crypto as an asset class is highly volatile, can become illiquid at any time, and is for investors with a high risk tolerance. Crypto may also be more susceptible to market"
+"manipulation than securities. Crypto is not insured by the Federal Deposit Insurance Corporation, the Securities Investor Protection Corporation, or any other government"
+"agency, and is not an obligation of any bank. Investors in crypto do not benefit from the same regulatory protections applicable to registered securities."
+
+"The Fidelity Digital Dollar℠ (FIDD) is a stablecoin valued at the redemption price ($1/unit). FIDD℠ is issued by Fidelity Digital Assets, National Association (""FDA, NA"")."
+"Customers of FDA, NA can purchase and redeem FIDD for $1/unit from FDA, NA. Access to FIDD is subject to availability based on account eligibility. Learn more in FIDD's Terms."
+
+"Fidelity Crypto® accounts and custody and trading of crypto in such accounts are provided by FDA, NA, which is a national trust bank."
+
+"Brokerage services in support of securities trading are provided by Fidelity Brokerage Services LLC (""FBS""), and related custody services are provided by National Financial"
+"Services LLC (""NFS""), each a registered broker-dealer and member NYSE and SIPC."
+
+Neither FBS nor NFS offer crypto as a direct investment nor provide trading or custody services for such assets.
+
+0000042.1.0
+
+Date downloaded 11/27/2040 03:50 pm

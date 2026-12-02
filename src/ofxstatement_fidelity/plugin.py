@@ -79,7 +79,9 @@ class FidelityCSVParser(AbstractStatementParser):
         (re.compile(r"^CONTRIBUTION "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIC CONTR "), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^PARTIAL DISTRIBUTION "), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^NORMAL DISTR PARTIAL(?: |$)"), "INVBANKTRAN", "DEBIT"),
         (re.compile(r"^FED TAX W/H "), "INVBANKTRAN", "DEBIT"),
+        (re.compile(r"^STATE TAX W/H(?: |$)"), "INVBANKTRAN", "DEBIT"),
         # Additive mappings from upstream PRs 1/3/4 and the zhou13/tmwoodruff forks.
         (re.compile(r"^CHECK RECEIVED(?: |$)"), "INVBANKTRAN", "CREDIT"),
         (re.compile(r"^TRANSFER OF ASSETS CHECK RECEIVED "), "INVBANKTRAN", "CREDIT"),

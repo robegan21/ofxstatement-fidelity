@@ -31,6 +31,12 @@ The posting date remains `Run Date`. A negative entry is retained as a separate
 transaction; the converter does not infer which earlier deposit to correct or
 why it was reversed.
 
+Retirement-account `STATE TAX W/H`, `FED TAX W/H`, and
+`NORMAL DISTR PARTIAL` entries are separate cash debits (`INVBANKTRAN/DEBIT`)
+on both core versions. Each row retains its signed CSV amount, posting date,
+and original action memo. Withholding is not added to the distribution again;
+no gross withdrawal, destination account, or RMD classification is inferred.
+
 For ordinary stock buys/sells with a blank Symbol, a CUSIP-form identifier in
 the action's final `(identifier) (Cash)` or `(identifier) (Margin)` suffix is used
 as the original security's OFX `CUSIP` identifier. These rows require the

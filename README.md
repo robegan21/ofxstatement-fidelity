@@ -280,6 +280,15 @@ python -m build --no-isolation
 
 ### Reporting Bugs & Missing Transactions
 
+Parse errors identify known failing fields by name (for example, "Invalid
+numeric field: Price", "Missing required field: Quantity", or "Zero Amount is
+unsupported by the installed core"). Values and raw core exceptions are not
+included. Unknown validation failures retain the generic message. These
+diagnostics do not relax validation or change accepted transaction amounts.
+When reporting an error, include its source line number and message; keep
+blank, placeholder, zero/nonzero, and sign distinctions intact in any synthetic
+example, including the balance and settlement columns.
+
 If you encounter a transaction type that causes a crash or is not parsed correctly:
 
 1. **Generate synthetic data:** Do **not** upload raw financial statements to GitHub. The included tool replaces text, symbols, dates, account identifiers, and numeric magnitudes with synthetic values. It retains recognized action categories and numeric presence/sign/zero so the example remains useful:

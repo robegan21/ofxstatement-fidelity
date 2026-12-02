@@ -176,6 +176,53 @@ class FidelityCSVParser(AbstractStatementParser):
             raise ValueError("Invalid US numeric grouping")
         return number
 
+    def parse_numeric_field(self, value: str, field: str) -> D:
+        if not value:
+            raise ParseError(self.cur_record, f"Missing required field: {field}")
+        try:
+            return self.parse_decimal(value)
+        except (ValueError, DecimalException):
+            raise ParseError(
+                self.cur_record, f"Invalid numeric field: {field}"
+            ) from None
+
+    def parse_date_field(self, value: str, field: str) -> datetime:
+        try:
+            return self.parse_fidelity_date(value)
+        except ValueError:
+            raise ParseError(self.cur_record, f"Invalid date field: {field}") from None
+
+    @staticmethod
+    def validation_error_message(line: Optional[InvestStatementLine]) -> str:
+        # Report only fixed field names, never a core exception or row value.
+        if line is not None:
+            if line.trntype is None:
+                return "Unsupported transaction action"
+            fields: list[tuple[str, Any]] = [("Amount", line.amount)]
+            if line.trntype in (
+                "BUYSTOCK",
+                "SELLSTOCK",
+                "BUYMF",
+                "SELLMF",
+                "BUYDEBT",
+                "SELLDEBT",
+            ):
+                fields[:0] = [
+                    ("Symbol", line.security_id),
+                    ("Quantity", line.units),
+                    ("Price", line.unit_price),
+                ]
+            elif line.trntype == "TRANSFER":
+                fields = [("Symbol", line.security_id), ("Quantity", line.units)]
+            elif line.trntype in ("INCOME", "INVEXPENSE"):
+                fields.insert(0, ("Symbol", line.security_id))
+            for field, value in fields:
+                if value is None or value == "":
+                    return f"Missing required field: {field}"
+                if isinstance(value, D) and value == 0:
+                    return f"Zero {field} is unsupported by the installed core"
+        return "Invalid or unsupported transaction fields"
+
     def parse_value(self, value: Optional[str], field: str) -> Any:
         tp = StatementLine.__annotations__.get(field)
         if value is None:
@@ -240,7 +287,9 @@ class FidelityCSVParser(AbstractStatementParser):
 
         # Try to parse settlement date
         if line[12]:
-            invest_stmt_line.date_user = self.parse_fidelity_date(line[12])
+            invest_stmt_line.date_user = self.parse_date_field(
+                line[12], "Settlement Date"
+            )
 
         invest_stmt_line.memo = line[1]
 
@@ -288,8 +337,8 @@ class FidelityCSVParser(AbstractStatementParser):
         # 2. Extract Data based on Type
         if invest_stmt_line.trntype in ("BUYSTOCK", "SELLSTOCK"):
             invest_stmt_line.security_id = line[2]
-            invest_stmt_line.unit_price = self.parse_decimal(line[5])
-            invest_stmt_line.units = self.parse_decimal(line[6])
+            invest_stmt_line.unit_price = self.parse_numeric_field(line[5], "Price")
+            invest_stmt_line.units = self.parse_numeric_field(line[6], "Quantity")
 
         elif invest_stmt_line.trntype == "TRANSFER":
             if not hasattr(core_statement, "INVEST_TRANSACTION_TFERACTION"):
@@ -297,9 +346,9 @@ class FidelityCSVParser(AbstractStatementParser):
                     self.cur_record, "Security transfers require patched ofxstatement"
                 )
             invest_stmt_line.security_id = line[2]
-            invest_stmt_line.units = self.parse_decimal(line[6])
+            invest_stmt_line.units = self.parse_numeric_field(line[6], "Quantity")
             if line[5]:
-                invest_stmt_line.unit_price = self.parse_decimal(line[5])
+                invest_stmt_line.unit_price = self.parse_numeric_field(line[5], "Price")
 
         elif invest_stmt_line.trntype == "INCOME":
             invest_stmt_line.security_id = line[2]
@@ -519,10 +568,11 @@ class FidelityCSVParser(AbstractStatementParser):
                 for index in (5, 6, 7, 8, 9, 11):
                     if csv_line[index] == "--":
                         csv_line[index] = ""
+                invest_stmt_line = None
                 try:
-                    for value in csv_line[5:11]:
+                    for index, value in enumerate(csv_line[5:11], 5):
                         if value:
-                            self.parse_decimal(value)
+                            self.parse_numeric_field(value, self.columns[index])
                     balance_text = csv_line[11].casefold()
                     pending_balance = balance_text in (
                         "processing",
@@ -533,20 +583,26 @@ class FidelityCSVParser(AbstractStatementParser):
                         None
                         if pending_balance
                         or balance_text in ("", "--", "n/a", "unavailable")
-                        else self.parse_decimal(csv_line[11])
+                        else self.parse_numeric_field(csv_line[11], "Cash Balance")
                     )
                     invest_stmt_line = self.parse_record(csv_line)
-                    if invest_stmt_line is None or (
+                    if invest_stmt_line is None:
+                        raise ParseError(
+                            self.cur_record, "Invalid date field: Run Date"
+                        )
+                    if (
                         invest_stmt_line.amount is None
                         and invest_stmt_line.trntype != "TRANSFER"
                     ):
-                        raise ValueError("Missing transaction fields")
+                        raise ParseError(
+                            self.cur_record, "Missing required field: Amount"
+                        )
                     # Validate immediately so failures retain their source line number.
                     invest_stmt_line.id = "pending"
                     invest_stmt_line.assert_valid()
                 except (ValueError, DecimalException, AssertionError):
                     raise ParseError(
-                        self.cur_record, "Invalid or unsupported transaction fields"
+                        self.cur_record, self.validation_error_message(invest_stmt_line)
                     ) from None
                 self.statement.invest_lines.append(invest_stmt_line)
                 identities[invest_stmt_line] = csv_line

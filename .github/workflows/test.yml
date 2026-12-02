@@ -51,7 +51,7 @@ jobs:
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: robegan21/ofxstatement
-        ref: a696a7f80c732f4d35a5de8eddc4b778dc1cfdb6
+        ref: 8a910437ce3f9f6ba08a059575fef8b75fbec8de
         path: core
         persist-credentials: false
 

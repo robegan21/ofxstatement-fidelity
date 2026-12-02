@@ -1,4 +1,4 @@
-"""Standalone ADR fee debits are cash movements, not security trades."""
+"""Standalone fees are cash movements, not security trades."""
 
 from decimal import Decimal
 from importlib.metadata import version
@@ -16,18 +16,22 @@ from ofxstatement_fidelity.plugin import FidelityCSVParser
     "action,amount,closing,ofx_type",
     [
         ("FEE CHARGED", "-7.25", "92.75", "FEE"),
+        ("ADVISORY FEE", "-7.25", "92.75", "FEE"),
         ("ADJUST FEE CHARGED", "7.25", "107.25", "CREDIT"),
     ],
 )
-def test_standalone_adr_fee_preserves_cash_without_security_units(
+def test_standalone_fees_preserve_cash_without_security_units(
     csv_file, transaction, account_type, action, amount, closing, ofx_type
 ):
     # Verify the real production version as well as the patched core.
-    if action == "FEE CHARGED" and version("ofxstatement") == "0.9.3":
+    if ofx_type == "FEE" and version("ofxstatement") == "0.9.3":
         ofx_type = "DEBIT"
     row = transaction.copy()
     row[1] = f"{action} SYNTHETIC ADR (SYNTH) ({account_type})"
     row[2:5] = ["SYNTH", "Synthetic ADR security", account_type]
+    if action == "ADVISORY FEE":
+        row[1] = f"ADVISORY FEE ({account_type})"
+        row[2:4] = ["", "No Description"]
     row[5:13] = ["", "0", "", "", "", amount, closing, ""]
     opening = row.copy()
     opening[0], opening[1] = "01/01/2026", "DIRECT DEPOSIT SYNTHETIC"
@@ -61,7 +65,16 @@ def test_standalone_adr_fee_preserves_cash_without_security_units(
     assert root.find(".//FEES") is None
 
 
-def test_native_parser_reads_adr_fee_as_cash_fee(csv_file, transaction, tmp_path):
+@pytest.mark.parametrize(
+    "action,symbol,account_type",
+    [
+        ("FEE CHARGED SYNTHETIC ADR (SYNTH) (Margin)", "SYNTH", "Margin"),
+        ("ADVISORY FEE (Cash)", "", "Cash"),
+    ],
+)
+def test_native_parser_reads_fees_as_cash_fees(
+    csv_file, transaction, tmp_path, action, symbol, account_type
+):
     import os
     import subprocess
 
@@ -69,8 +82,7 @@ def test_native_parser_reads_adr_fee_as_cash_fee(csv_file, transaction, tmp_path
     if not executable:
         pytest.skip("Set FIDELITY_OFXDUMP to enable native libofx integration tests")
     row = transaction.copy()
-    row[1] = "FEE CHARGED SYNTHETIC ADR (SYNTH) (Margin)"
-    row[4] = "Margin"
+    row[1], row[2], row[4] = action, symbol, account_type
     row[5:13] = ["", "0", "", "", "", "-7.25", "", ""]
     transaction[11] = ""
     statement = FidelityCSVParser(csv_file([row, transaction])).parse()
